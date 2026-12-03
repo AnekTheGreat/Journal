@@ -1,3 +1,18 @@
+## 2.9.2 - 3 December 2026
+
+The line being written stays above the keyboard.
+
+- **The page follows the caret.** 2.4 kept the keys out of the page but left the scroll where it
+  was, so a note longer than the screen went on being written at its bottom edge: each new line
+  slid under the keyboard and was gone before it could be read. Every keystroke now asks where the
+  caret is and moves the page just enough to leave a band of air under the line in hand - and the
+  same happens when a day is opened and the first tap lands partway down an old entry.
+- **Room under the last line.** While a note has the keyboard the page keeps space beneath it, so
+  the sentence being typed can be lifted clear of the keys instead of being pinned to the bottom
+  edge of the screen.
+- **Nothing to install.** This one is in the screen, so it arrives over the air the next time the
+  journal opens.
+
 ## 2.9.1 - 25 November 2026
 
 Every new birthday a file holds arrives now, however many birthdays are already here.

@@ -122,8 +122,11 @@ input.t{width:100%;border:0;background:none;font-family:Georgia,serif;font-size:
 input.nm{font-size:22px}
 textarea.b{display:block;width:100%;min-height:0;height:auto;overflow:hidden;border:0;background:none;font-size:17px;line-height:1.55;color:var(--ink);padding:6px 0 10px;outline:none;resize:none;font-family:inherit}
 /* 2.4 - while the keys are up the note keeps a band of air above them, so the line being typed
-   is never the line against the keyboard. */
-body.keys #day-body{padding-bottom:max(72px,16vh)}
+   is never the line against the keyboard. 2.9.2 - and the same room is kept under a note that has
+   the keyboard even when the day was not shortened for it (see keysClear). */
+body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
+/* 2.9.2 - an off-screen copy of the writing box, used only to find which line the caret is on. */
+.caretprobe{position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:break-word;box-sizing:border-box;margin:0;border:0;padding:0}
 .atts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-top:10px}
 .tile{position:relative;aspect-ratio:1;border-radius:14px;background:var(--sand);overflow:hidden}
 .tile img{width:100%;height:100%;object-fit:cover}
@@ -208,7 +211,7 @@ body.keys #day-body{padding-bottom:max(72px,16vh)}
 <div id="say" class="hide"></div>
 
 <script>
-const JOURNAL_PAGE = "2.9.1";
+const JOURNAL_PAGE = "2.9.2";
 (function () {
   "use strict";
   var G = window.Journal || null;
@@ -652,6 +655,15 @@ const JOURNAL_PAGE = "2.9.1";
   // counted as never having read it, and the same notes came back on the next launch. It is on the
   // screen by then, which is all "read" ever meant.
   var WN = {
+    "2.9.2": {
+      date: "3 December 2026",
+      title: "The line you are writing stays above the keys",
+      notes: [
+        "Writing a long day no longer slides under the keyboard. The page follows the line you are on: each keystroke moves it just enough to leave a band of air between the words and the keys, and opening a day and tapping partway down an old entry puts that line above the keys too.",
+        "There is room under the last line while you write, so the sentence in hand is lifted clear of the keyboard instead of being pinned to the bottom edge of the screen.",
+        "This one is in the screen, so it arrives over the air the next time the journal opens - nothing to install."
+      ]
+    },
     "2.9.1": {
       date: "25 November 2026",
       title: "A file's new birthdays all arrive now",
@@ -1083,6 +1095,7 @@ const JOURNAL_PAGE = "2.9.1";
     S.day = date;
     var e = parse(call("load", date), null) || { date: date, title: "", body: "", atts: [] };
     $("day").classList.remove("hide");
+    document.body.classList.remove("typing");
     $("fab").style.display = "none";
     var d = asDate(date);
     $("day-body").innerHTML =
@@ -1093,7 +1106,9 @@ const JOURNAL_PAGE = "2.9.1";
       '<div class="atts" id="atts">' + attsHtml(e) + '</div>';
     $("t").addEventListener("input", touchSave);
     $("b").addEventListener("input", touchSave);
-    $("b").addEventListener("input", growBody);
+    $("b").addEventListener("input", function () { growBody(); keysClear(); });
+    $("b").addEventListener("focus", function () { document.body.classList.add("typing"); setTimeout(keysClear, 80); });
+    $("b").addEventListener("blur", function () { document.body.classList.remove("typing"); });
     $("t").addEventListener("blur", saveNow);
     $("b").addEventListener("blur", saveNow);
     bindAtts();
@@ -1110,14 +1125,49 @@ const JOURNAL_PAGE = "2.9.1";
     b.style.height = "auto";
     b.style.height = Math.max(0, b.scrollHeight) + "px";
   }
+  /* 2.9.2 - the line being written is kept off the keys.
+     2.4 ended the day above the keyboard but left the scroll alone, so a note longer than the
+     screen went on being written at the bottom edge: every new line slid under the keys and was
+     gone before it could be read. The caret's own line now decides the scroll - measured in a
+     copy of the box kept off-screen, so the page moves by the height of the words before the
+     caret rather than by the whole box - and it stops a band of air above the keys. */
+  var caretProbe = null;
+  function caretTop(b) {
+    var cs = getComputedStyle(b);
+    if (!caretProbe) {
+      caretProbe = document.createElement("div");
+      caretProbe.className = "caretprobe";
+      document.body.appendChild(caretProbe);
+    }
+    var s = caretProbe.style;
+    s.width = Math.max(0, b.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)) + "px";
+    s.fontFamily = cs.fontFamily;
+    s.fontSize = cs.fontSize;
+    s.fontWeight = cs.fontWeight;
+    s.letterSpacing = cs.letterSpacing;
+    s.lineHeight = cs.lineHeight;
+    caretProbe.textContent = b.value.slice(0, b.selectionStart == null ? b.value.length : b.selectionStart);
+    var mark = document.createElement("span");
+    mark.textContent = "|";
+    caretProbe.appendChild(mark);
+    return mark.offsetTop;
+  }
   function keysClear() {
     var b = $("b"), body = $("day-body");
-    if (!b || !body) return;
-    var seen = window.visualViewport
-      ? window.visualViewport.height + (window.visualViewport.offsetTop || 0)
-      : window.innerHeight;
-    var r = b.getBoundingClientRect();
-    if (r.bottom > seen - 24) body.scrollTop += r.bottom - seen + 56;
+    if (!b || !body || document.activeElement !== b) return;
+    var vv = window.visualViewport;
+    var floor = Math.min(
+      body.getBoundingClientRect().bottom,
+      vv ? vv.height + (vv.offsetTop || 0) : window.innerHeight
+    );
+    var top = body.getBoundingClientRect().top;
+    var cs = getComputedStyle(b);
+    var lh = parseFloat(cs.lineHeight) || 26;
+    var air = Math.round(lh * 2);
+    var box = b.getBoundingClientRect();
+    var y = box.top + (parseFloat(cs.paddingTop) || 0) + caretTop(b);
+    if (y + lh > floor - air) body.scrollTop += y + lh - floor + air;
+    else if (y < top + 6) body.scrollTop -= top + 6 - y;
   }
   function watchKeys() {
     var vv = window.visualViewport;
@@ -1169,6 +1219,7 @@ const JOURNAL_PAGE = "2.9.1";
     saveNow();
     if ($("day")) $("day").style.height = "";
     document.body.classList.remove("keys");
+    document.body.classList.remove("typing");
     var was = S.day;
     S.day = null;
     $("day").classList.add("hide");

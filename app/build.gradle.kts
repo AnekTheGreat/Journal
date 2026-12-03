@@ -44,7 +44,9 @@ android {
         // back, including the backup FamTM writes, for a phone whose copy cannot read FamTM at all.
         // 2.9.1 - and a file's new birthdays all arrive: only the same name corrects a row, and a
         // birthday a file brought is never taken out by a Re-check against a shorter live list.
-        versionName = "2.9.1"
+        // 2.9.2 - and the day being written follows the caret, so a long note is not written
+        // underneath the keyboard.
+        versionName = "2.9.2"
         // A version here is major.minor, so a part that is not there counts as zero instead of
         // crashing the build. Three digits of room per part: no two versions can share a code, and
         // a code that does not go up is a release Android refuses to install over the one before it.

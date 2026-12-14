@@ -15,7 +15,7 @@
 <style>
 :root{--bg:#F4EBDD;--card:#FBF6EC;--tan:#C8AD8D;--sand:#E6D5BC;--ink:#4A3F35;--muted:#9C8B77;--rose:#BE8681}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:-apple-system,Roboto,system-ui,sans-serif}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font-family:-apple-system,Roboto,system-ui,sans-serif}
 body{display:flex;flex-direction:column}
 header#bar{display:flex;align-items:center;gap:6px;padding:14px 16px 8px}
 #brand{font-family:Georgia,serif;font-size:24px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -116,7 +116,10 @@ nav#tabs button.on{color:var(--ink);background:var(--sand);border-radius:14px;ma
 /* 2.4 - the page ends where the writing ends. A fixed 120px of padding under the note was a
    band of empty screen below every entry; it is the room the last line needs and nothing more,
    and the keys are kept out of the page entirely (see watchKeys below). */
-#day-body{flex:1;overflow-y:auto;padding:0 20px 22px}
+/* 2.9.3 - the day scrolls inside itself and stops there. A note typed past its last line used to
+   pass the scroll on to the page, which the WebView answers by sliding the whole screen up: the
+   back bar and the lines above went off the top of the phone. */
+#day-body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:0 20px 22px}
 .day-date{color:var(--muted);font-size:13px;padding:2px 16px 10px}
 input.t{width:100%;border:0;background:none;font-family:Georgia,serif;font-size:27px;color:var(--ink);padding:6px 0;outline:none}
 input.nm{font-size:22px}
@@ -187,6 +190,14 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 #vid .vclose{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:16px;padding:9px 16px;font-family:inherit;font-size:14px}
 #vid .vopen{position:absolute;right:14px;bottom:16px;background:none;border:0;color:#e9e2d6;font-family:inherit;font-size:13px;text-decoration:underline;padding:8px}
 #vid .vname{position:absolute;left:16px;right:130px;bottom:22px;color:#e9e2d6;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 2.9.4 - a photo opens in the journal, and the other photos of that day sit beside it: a swipe
+   left or right goes to the next or the one before. */
+#pics{position:fixed;inset:0;background:#000;z-index:70;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
+#pics.hide{display:none}
+#pics img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;will-change:transform}
+#pics img.snap{transition:transform .16s ease}
+#pics .vclose{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:16px;padding:9px 16px;font-family:inherit;font-size:14px}
+#pics .pcount{position:absolute;left:0;right:0;bottom:22px;text-align:center;color:#e9e2d6;font-size:13px;pointer-events:none}
 .sheet-card .tourskip{display:block;width:100%;border:0;background:none;color:var(--muted);font-size:13px;padding:14px 0 0;border-radius:0}
 .gline{border-top:1px solid var(--sand);padding:10px 2px}
 .gline b{display:block;font-size:14.5px;font-weight:600}
@@ -208,10 +219,11 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 <div id="sheet" class="hide"><div class="sheet-card" id="sheet-card"></div></div>
 <div id="menu" class="hide"><div class="menu-card" id="menu-card"></div></div>
 <div id="vid" class="hide"><video id="vp" controls playsinline preload="metadata"></video><button class="vclose" id="vclose">Done</button><div class="vname" id="vname"></div><button class="vopen" id="vopen">Open in another app</button></div>
+<div id="pics" class="hide"><img id="pimg" alt=""><button class="vclose" id="pclose">Done</button><div class="pcount" id="pcount"></div></div>
 <div id="say" class="hide"></div>
 
 <script>
-const JOURNAL_PAGE = "2.9.2";
+const JOURNAL_PAGE = "2.9.4";
 (function () {
   "use strict";
   var G = window.Journal || null;
@@ -655,6 +667,22 @@ const JOURNAL_PAGE = "2.9.2";
   // counted as never having read it, and the same notes came back on the next launch. It is on the
   // screen by then, which is all "read" ever meant.
   var WN = {
+    "2.9.4": {
+      date: "14 December 2026",
+      title: "Photos open in the journal and swipe from one to the next",
+      notes: [
+        "A photo in a day no longer leaves the journal to be looked at. Tap it and it fills the screen, with Done at the top and the count of the day's photos at the bottom.",
+        "Swipe left to see the next photo of that day, or right to go back to the one before. The other attachments stay where they were."
+      ]
+    },
+    "2.9.3": {
+      date: "14 December 2026",
+      title: "The page stays still while you write",
+      notes: [
+        "A long note no longer bounces upwards under the pen. The page used to move by the overflow of every keystroke, measured against a viewport the WebView also pans to show the caret, so the line in hand was lifted again from where it had just landed. The day itself decides the scroll now, and a line that is already clear of the keyboard is left where it is.",
+        "Writing past the last line cannot drag the screen with it: the day scrolls inside itself and stops there, so the back bar and the lines above stay on the phone."
+      ]
+    },
     "2.9.2": {
       date: "3 December 2026",
       title: "The line you are writing stays above the keys",
@@ -1079,7 +1107,8 @@ const JOURNAL_PAGE = "2.9.2";
     e.atts.forEach(function (a) {
       var mime = a.mime || "";
       var vp = /^video\//.test(mime) ? ' data-vid="' + esc(a.path || "") + '"' : "";
-      h += '<div class="tile" data-open="' + esc(a.name) + '"' + vp + '">';
+      var pic = /^image\//.test(mime) ? ' data-pic="1"' : "";
+      h += '<div class="tile" data-open="' + esc(a.name) + '"' + vp + pic + '>';
       if (/^image\//.test(mime)) h += '<img src="' + fileUrl(a.path) + '" alt="">';
       else {
         h += '<div class="ico">' + (/^video\//.test(mime) ? "🎥" : /^audio\//.test(mime) ? "🎵" : "📄") + '</div>';
@@ -1130,7 +1159,13 @@ const JOURNAL_PAGE = "2.9.2";
      screen went on being written at the bottom edge: every new line slid under the keys and was
      gone before it could be read. The caret's own line now decides the scroll - measured in a
      copy of the box kept off-screen, so the page moves by the height of the words before the
-     caret rather than by the whole box - and it stops a band of air above the keys. */
+     caret rather than by the whole box - and it stops a band of air above the keys.
+     2.9.3 - and it moves to a place, not by an amount. 2.9.2 added the overflow of every
+     keystroke to the scroll, against a floor taken from the visual viewport - which the WebView
+     also pans when it reveals the caret - so the line in hand was lifted again from where it had
+     just landed and the note bounced upwards under the pen. The day's own box is the only frame
+     of reference now, the line is set one line clear of the keys, and a line that is already
+     clear of them is left exactly where it is. */
   var caretProbe = null;
   function caretTop(b) {
     var cs = getComputedStyle(b);
@@ -1155,19 +1190,23 @@ const JOURNAL_PAGE = "2.9.2";
   function keysClear() {
     var b = $("b"), body = $("day-body");
     if (!b || !body || document.activeElement !== b) return;
-    var vv = window.visualViewport;
-    var floor = Math.min(
-      body.getBoundingClientRect().bottom,
-      vv ? vv.height + (vv.offsetTop || 0) : window.innerHeight
-    );
-    var top = body.getBoundingClientRect().top;
+    var view = body.clientHeight;
+    if (!view) return;
     var cs = getComputedStyle(b);
     var lh = parseFloat(cs.lineHeight) || 26;
-    var air = Math.round(lh * 2);
-    var box = b.getBoundingClientRect();
-    var y = box.top + (parseFloat(cs.paddingTop) || 0) + caretTop(b);
-    if (y + lh > floor - air) body.scrollTop += y + lh - floor + air;
-    else if (y < top + 6) body.scrollTop -= top + 6 - y;
+    var air = Math.round(lh);
+    var top = body.scrollTop;
+    // Where the caret's line sits in the day's own content, rather than on the screen: the day is
+    // already as tall as the part of the screen the keys are not using, so nothing else decides
+    // where its bottom edge is.
+    var line = b.getBoundingClientRect().top - body.getBoundingClientRect().top +
+      (parseFloat(cs.paddingTop) || 0) + top + caretTop(b);
+    var want = top;
+    if (line + lh > top + view - air) want = line + lh - view + air;
+    else if (line < top + 6) want = line - 6;
+    var most = Math.max(0, body.scrollHeight - view);
+    want = Math.round(Math.max(0, Math.min(most, want)));
+    if (want !== top) body.scrollTop = want;
   }
   function watchKeys() {
     var vv = window.visualViewport;
@@ -1217,6 +1256,7 @@ const JOURNAL_PAGE = "2.9.2";
 
   function closeDay() {
     saveNow();
+    if (!$("pics").classList.contains("hide")) closePics();
     if ($("day")) $("day").style.height = "";
     document.body.classList.remove("keys");
     document.body.classList.remove("typing");
@@ -1247,6 +1287,7 @@ const JOURNAL_PAGE = "2.9.2";
       if (o) {
         var vpath = o.getAttribute("data-vid");
         if (vpath !== null) { playVideo(vpath, o.getAttribute("data-open")); return; }
+        if (o.hasAttribute("data-pic")) { openPics(o.getAttribute("data-open")); return; }
         call("open", S.day, o.getAttribute("data-open"));
       }
     });
@@ -1286,6 +1327,86 @@ const JOURNAL_PAGE = "2.9.2";
     closeVideo();
     if (n) call("open", S.day, n);
   };
+
+  // ---- 2.9.4: the photos of a day, one by one ----
+
+  // A PHOTO OPENS HERE. Tapping a photo used to hand the file to another app, so the journal
+  // disappeared and the other photos of that day were out of reach. It now fills the screen over
+  // the day, and the day's images sit beside it: swipe left for the next one, swipe right for
+  // the one before. Only image attachments take part; videos keep their own player and the
+  // other files still open in another app.
+  var PIC = { list: [], at: 0, x: 0, y: 0, dx: 0, dy: 0, down: false };
+  function openPics(name) {
+    var e = parse(call("load", S.day), null);
+    var list = ((e && e.atts) || []).filter(function (a) { return /^image\//.test(a.mime || ""); });
+    if (!list.length) { call("open", S.day, name); return; }
+    PIC.list = list;
+    PIC.at = 0;
+    for (var i = 0; i < list.length; i++) if (list[i].name === name) { PIC.at = i; break; }
+    PIC.down = false;
+    PIC.dx = 0; PIC.dy = 0;
+    $("pics").classList.remove("hide");
+    showPic();
+  }
+  function showPic() {
+    var img = $("pimg");
+    img.classList.remove("snap");
+    img.style.transform = "";
+    img.src = fileUrl(PIC.list[PIC.at].path);
+    $("pcount").textContent = PIC.list.length > 1 ? (PIC.at + 1) + " of " + PIC.list.length : "";
+  }
+  function closePics() {
+    var box = $("pics"), img = $("pimg");
+    if (!box) return;
+    PIC.down = false;
+    PIC.list = [];
+    box.classList.add("hide");
+    img.classList.remove("snap");
+    img.style.transform = "";
+    img.removeAttribute("src");
+  }
+  function snapBack() {
+    var img = $("pimg");
+    img.classList.add("snap");
+    img.style.transform = "";
+  }
+  $("pclose").onclick = function () { closePics(); };
+  (function () {
+    var box = $("pics"), img = $("pimg");
+    if (!box || !img) return;
+    box.addEventListener("pointerdown", function (ev) {
+      if (ev.target.closest("button") || PIC.list.length < 2) return;
+      PIC.down = true;
+      PIC.x = ev.clientX; PIC.y = ev.clientY;
+      PIC.dx = 0; PIC.dy = 0;
+      img.classList.remove("snap");
+      try { box.setPointerCapture(ev.pointerId); } catch (e) { }
+    });
+    box.addEventListener("pointermove", function (ev) {
+      if (!PIC.down) return;
+      PIC.dx = ev.clientX - PIC.x;
+      PIC.dy = ev.clientY - PIC.y;
+      // Only a sideways drag moves the photo; an up or down drag is left alone.
+      if (Math.abs(PIC.dx) <= Math.abs(PIC.dy)) { img.style.transform = ""; return; }
+      var off = PIC.dx;
+      // The first and the last photo pull back a little, so the ends of the day can be felt.
+      if ((PIC.at === 0 && off > 0) || (PIC.at === PIC.list.length - 1 && off < 0)) off = off / 3;
+      img.style.transform = "translateX(" + off + "px)";
+    });
+    function up() {
+      if (!PIC.down) return;
+      PIC.down = false;
+      var dx = PIC.dx, dy = PIC.dy;
+      PIC.dx = 0; PIC.dy = 0;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+        var n = PIC.at + (dx < 0 ? 1 : -1);
+        if (n >= 0 && n < PIC.list.length) { PIC.at = n; showPic(); return; }
+      }
+      snapBack();
+    }
+    box.addEventListener("pointerup", up);
+    box.addEventListener("pointercancel", up);
+  })();
 
   // ---- attaching ----
 

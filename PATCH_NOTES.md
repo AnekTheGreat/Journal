@@ -1,3 +1,33 @@
+## 2.9.4 - 14 December 2026
+
+Photos open in the journal and swipe from one to the next.
+
+- **A photo opens in the journal.** Tapping a photo used to hand the file to another app, so the
+  journal disappeared. It now fills the screen over the day, with Done at the top and the count of
+  the day's photos at the bottom.
+- **Swipe left or right.** Swipe left for the next photo of that day, or right to go back to the
+  one before. The first and the last photo pull back a little, so the ends of the day can be
+  felt. Only the day's images take part: videos keep their own player and other files still open
+  in another app.
+- **Nothing else changed.** The bounce fix of 2.9.3 and everything else in the journal are as they
+  were.
+
+## 2.9.3 - 14 December 2026
+
+The page stays still while the note is written.
+
+- **The note no longer bounces upwards.** 2.9.2 moved the day by the overflow of every keystroke,
+  with the floor of the screen taken from the visual viewport - which the WebView also pans when it
+  reveals the caret. Each keystroke therefore measured from wherever the page had just been moved
+  to, and the line in hand was lifted again and again. The day's own box is the only frame of
+  reference now, the caret's line is set one line clear of the keys, and a line already clear of
+  them is not scrolled at all.
+- **Writing past the last line cannot drag the screen up.** The day scrolls inside itself and stops
+  there, so the end of a long note no longer passes the scroll on to the page - which the WebView
+  answers by sliding the whole screen, back bar and all, out of the top of the phone.
+- **Nothing else changed.** The room under the last line, the day ending above the keyboard and
+  everything else in the journal are as they were in 2.9.2.
+
 ## 2.9.2 - 3 December 2026
 
 The line being written stays above the keyboard.

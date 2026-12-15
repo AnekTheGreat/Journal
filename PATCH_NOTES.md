@@ -1,3 +1,17 @@
+## 2.9.7 - 15 December 2026
+
+Videos swipe from one to the next, with the photos.
+
+- **One viewer for the day's photos and videos.** Tap a video and it still plays full screen with
+  the phone's own controls. Swipe left for the next photo or video of that day, or right for the
+  one before; the count at the top shows where you are.
+- **A video lets go when it leaves the screen.** Swiping to another item pauses the video and
+  clears the file, so the next photo or video starts cleanly. The seek bar at the bottom of the
+  player is left alone, so moving inside a video still works.
+- **Back closes the viewer.** The phone's Back button now closes the photo and video viewer, the
+  same way Done does.
+- **Open in another app** is still at the bottom right of a video.
+
 ## 2.9.6 - 15 December 2026
 
 Photos no longer close the journal, and a problem says why.

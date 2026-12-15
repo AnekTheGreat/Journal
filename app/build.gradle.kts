@@ -54,7 +54,8 @@ android {
         // 2.9.6 - and the screen draws small copies of photos instead of full-size ones, the
         // journal files are written one at a time and never half-way, and a problem is written
         // down so it can be reported.
-        versionName = "2.9.6"
+        // 2.9.7 - and videos open in the same viewer as photos, with the same swipe and the count.
+        versionName = "2.9.7"
         // A version here is major.minor, so a part that is not there counts as zero instead of
         // crashing the build. Three digits of room per part: no two versions can share a code, and
         // a code that does not go up is a release Android refuses to install over the one before it.

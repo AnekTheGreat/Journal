@@ -184,22 +184,20 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 .dots{display:flex;gap:6px;justify-content:center;margin:14px 0 0}
 .dots .dot{width:7px;height:7px;border-radius:4px;background:var(--sand)}
 .dots .dot.on{background:var(--tan);width:18px}
-#vid{position:fixed;inset:0;background:#000;z-index:70;display:flex;align-items:center;justify-content:center}
-#vid.hide{display:none}
-#vid video{width:100%;max-height:100%;background:#000}
-#vid .vclose{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:16px;padding:9px 16px;font-family:inherit;font-size:14px}
-#vid .vopen{position:absolute;right:14px;bottom:16px;background:none;border:0;color:#e9e2d6;font-family:inherit;font-size:13px;text-decoration:underline;padding:8px}
-#vid .vname{position:absolute;left:16px;right:130px;bottom:22px;color:#e9e2d6;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* 2.9.4 - a photo opens in the journal, and the other photos of that day sit beside it: a swipe
-   left or right goes to the next or the one before. */
+/* 2.9.4 / 2.9.7 - a photo or a video opens in the journal, and the rest of that day's photos and
+   videos sit beside it in one row: a swipe left or right goes to the next or the one before. */
 #pics{position:fixed;inset:0;background:#000;z-index:70;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
 #pics.hide{display:none}
 /* 2.9.5 - no will-change here: it asked the phone to keep a full-size photo in a layer of its own
    for as long as the viewer was open, which is memory a big photo has already spent once. */
 #pics img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
-#pics img.snap{transition:transform .16s ease}
+#pics video{width:100%;max-height:100%;background:#000;touch-action:none}
+#pics img.hide,#pics video.hide,#pics .vopen.hide{display:none}
+#pics img.snap,#pics video.snap{transition:transform .16s ease}
 #pics .vclose{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:16px;padding:9px 16px;font-family:inherit;font-size:14px}
-#pics .pcount{position:absolute;left:0;right:0;bottom:22px;text-align:center;color:#e9e2d6;font-size:13px;pointer-events:none}
+#pics .vopen{position:absolute;right:14px;bottom:16px;background:none;border:0;color:#e9e2d6;font-family:inherit;font-size:13px;text-decoration:underline;padding:8px}
+#pics .pname{position:absolute;left:16px;right:130px;bottom:22px;color:#e9e2d6;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#pics .pcount{position:absolute;left:0;right:0;top:22px;text-align:center;color:#e9e2d6;font-size:13px;pointer-events:none}
 .sheet-card .tourskip{display:block;width:100%;border:0;background:none;color:var(--muted);font-size:13px;padding:14px 0 0;border-radius:0}
 .gline{border-top:1px solid var(--sand);padding:10px 2px}
 .gline b{display:block;font-size:14.5px;font-weight:600}
@@ -220,12 +218,11 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 <div id="recbar" class="hide"></div>
 <div id="sheet" class="hide"><div class="sheet-card" id="sheet-card"></div></div>
 <div id="menu" class="hide"><div class="menu-card" id="menu-card"></div></div>
-<div id="vid" class="hide"><video id="vp" controls playsinline preload="metadata"></video><button class="vclose" id="vclose">Done</button><div class="vname" id="vname"></div><button class="vopen" id="vopen">Open in another app</button></div>
-<div id="pics" class="hide"><img id="pimg" alt=""><button class="vclose" id="pclose">Done</button><div class="pcount" id="pcount"></div></div>
+<div id="pics" class="hide"><img id="pimg" alt=""><video id="pvp" class="hide" controls playsinline preload="metadata"></video><button class="vclose" id="pclose">Done</button><div class="pname" id="pname"></div><button class="vopen hide" id="vopen">Open in another app</button><div class="pcount" id="pcount"></div></div>
 <div id="say" class="hide"></div>
 
 <script>
-const JOURNAL_PAGE = "2.9.6";
+const JOURNAL_PAGE = "2.9.7";
 (function () {
   "use strict";
   var G = window.Journal || null;
@@ -685,6 +682,15 @@ const JOURNAL_PAGE = "2.9.6";
   // counted as never having read it, and the same notes came back on the next launch. It is on the
   // screen by then, which is all "read" ever meant.
   var WN = {
+    "2.9.7": {
+      date: "15 December 2026",
+      title: "Videos swipe from one to the next, with the photos",
+      notes: [
+        "Photos and videos of a day now share one viewer. Tap a video and it plays full screen; swipe left for the next photo or video of that day, and right for the one before. The count at the top shows where you are.",
+        "A video pauses and lets go of its file when you swipe away, so the next one starts cleanly. The seek bar at the bottom of the player is left alone, so moving inside a video still works. Open in another app stays at the bottom right.",
+        "The phone's Back button now closes the viewer, whether a photo or a video is on the screen, the same way Done does."
+      ]
+    },
     "2.9.6": {
       date: "15 December 2026",
       title: "Photos no longer close the journal, and a problem says why",
@@ -1173,9 +1179,9 @@ const JOURNAL_PAGE = "2.9.6";
     var h = "";
     e.atts.forEach(function (a) {
       var mime = a.mime || "";
-      var vp = /^video\//.test(mime) ? ' data-vid="' + esc(a.path || "") + '"' : "";
-      var pic = /^image\//.test(mime) ? ' data-pic="1"' : "";
-      h += '<div class="tile" data-open="' + esc(a.name) + '"' + vp + pic + '>';
+      // 2.9.7 - photos and videos both open in the journal's own viewer, as one swipe row.
+      var media = /^(image|video)\//.test(mime) ? ' data-media="1"' : "";
+      h += '<div class="tile" data-open="' + esc(a.name) + '"' + media + '>';
       // 2.9.6 - the grid draws the small copy, never the full-size photo itself.
       if (/^image\//.test(mime)) {
         if (a.thumb) h += '<img src="' + fileUrl(a.thumb) + '" alt="">';
@@ -1377,127 +1383,151 @@ const JOURNAL_PAGE = "2.9.6";
       }
       var o = ev.target.closest("[data-open]");
       if (o) {
-        var vpath = o.getAttribute("data-vid");
-        if (vpath !== null) { playVideo(vpath, o.getAttribute("data-open")); return; }
-        if (o.hasAttribute("data-pic")) { openPics(o.getAttribute("data-open")); return; }
+        if (o.hasAttribute("data-media")) { openPics(o.getAttribute("data-open")); return; }
         call("open", S.day, o.getAttribute("data-open"));
       }
     });
   }
 
-  // ---- playing a video, here ----
+  // ---- 2.9.4 / 2.9.7: the photos and videos of a day, one by one ----
 
-  // 2.3 - A VIDEO PLAYS WHERE IT IS. A tile used to hand the file to whatever app claimed to open it,
-  // and that was the end of the story when nothing on the phone did: a toast, and an attachment nobody
-  // could watch. The journal has the file and the page can draw a player, so a video opens full screen
-  // over the day with the phone's own controls and nothing installed. Open in another app stays one
-  // tap away for anyone who wants it.
-  function playVideo(path, name) {
-    var v = $("vp");
-    if (!v) return;
-    $("vname").textContent = name || "Video";
-    try { v.pause(); } catch (e) { }
-    v.src = fileUrl(path);
-    $("vid").classList.remove("hide");
-    try { v.currentTime = 0; } catch (e) { }
-    var p = v.play();
-    if (p && p.catch) p.catch(function () { });
-  }
-
-  function closeVideo() {
-    var v = $("vp");
-    if (!v) return;
-    try { v.pause(); } catch (e) { }
-    v.removeAttribute("src");
-    try { v.load(); } catch (e) { }
-    $("vid").classList.add("hide");
-  }
-
-  $("vclose").onclick = function () { closeVideo(); };
-  $("vopen").onclick = function () {
-    var n = $("vname").textContent;
-    closeVideo();
-    if (n) call("open", S.day, n);
-  };
-
-  // ---- 2.9.4: the photos of a day, one by one ----
-
-  // A PHOTO OPENS HERE. Tapping a photo used to hand the file to another app, so the journal
-  // disappeared and the other photos of that day were out of reach. It now fills the screen over
-  // the day, and the day's images sit beside it: swipe left for the next one, swipe right for
-  // the one before. Only image attachments take part; videos keep their own player and the
-  // other files still open in another app.
-  var PIC = { list: [], at: 0, x: 0, y: 0, dx: 0, dy: 0, down: false };
+  // 2.3 - A VIDEO PLAYS WHERE IT IS, and since 2.9.7 it sits in the same row as the day's photos.
+  // Tapping a photo or a video used to hand the file to another app, so the journal disappeared and
+  // the rest of that day was out of reach. The journal has the file and the page can draw a player,
+  // so the viewer fills the screen over the day with the phone's own controls: swipe left for the
+  // next photo or video, swipe right for the one before. Other files still open in another app.
+  var PIC = { list: [], at: 0, x: 0, y: 0, dx: 0, dy: 0, down: false, drag: false };
+  function picIsVideo(a) { return !!a && /^video\//.test(a.mime || ""); }
   function openPics(name) {
     var e = parse(call("load", S.day), null);
-    var list = ((e && e.atts) || []).filter(function (a) { return /^image\//.test(a.mime || ""); });
+    var list = ((e && e.atts) || []).filter(function (a) { return /^(image|video)\//.test(a.mime || ""); });
     if (!list.length) { call("open", S.day, name); return; }
     PIC.list = list;
     PIC.at = 0;
     for (var i = 0; i < list.length; i++) if (list[i].name === name) { PIC.at = i; break; }
     PIC.down = false;
+    PIC.drag = false;
     PIC.dx = 0; PIC.dy = 0;
     $("pics").classList.remove("hide");
     showPic();
   }
+  // Let the player go: pause it and drop the file, so the next item starts cleanly.
+  function stopVid() {
+    var v = $("pvp");
+    if (!v) return;
+    try { v.pause(); } catch (e) { }
+    v.classList.remove("snap");
+    v.style.transform = "";
+    v.removeAttribute("src");
+    try { v.load(); } catch (e) { }
+  }
   function showPic() {
-    var img = $("pimg");
+    var img = $("pimg"), v = $("pvp");
     img.classList.remove("snap");
     img.style.transform = "";
+    v.classList.remove("snap");
+    v.style.transform = "";
     var a = PIC.list[PIC.at];
-    // 2.9.6 - the viewer draws a screen-sized copy, not the original photo: the original of a
-    // 12 MP picture is tens of megabytes once it is decoded, which is what closed the app.
-    if (!a.view) {
-      var v = call("viewOf", S.day, a.name);
-      if (v) a.view = v;
+    if (picIsVideo(a)) {
+      // 2.9.7 - a video plays in the same viewer as a photo and takes its place in the swipe row.
+      img.classList.add("hide");
+      img.removeAttribute("src");
+      v.classList.remove("hide");
+      $("pname").textContent = a.name || "Video";
+      $("vopen").classList.remove("hide");
+      try { v.pause(); } catch (e) { }
+      v.src = fileUrl(a.path);
+      try { v.currentTime = 0; } catch (e) { }
+      var p = v.play();
+      if (p && p.catch) p.catch(function () { });
+    } else {
+      stopVid();
+      v.classList.add("hide");
+      img.classList.remove("hide");
+      $("pname").textContent = "";
+      $("vopen").classList.add("hide");
+      // 2.9.6 - the viewer draws a screen-sized copy, not the original photo: the original of a
+      // 12 MP picture is tens of megabytes once it is decoded, which is what closed the app.
+      if (!a.view) {
+        var vw = call("viewOf", S.day, a.name);
+        if (vw) a.view = vw;
+      }
+      img.src = fileUrl(a.view || a.path);
     }
-    img.src = fileUrl(a.view || a.path);
     $("pcount").textContent = PIC.list.length > 1 ? (PIC.at + 1) + " of " + PIC.list.length : "";
   }
   function closePics() {
     var box = $("pics"), img = $("pimg");
     if (!box) return;
     PIC.down = false;
+    PIC.drag = false;
     PIC.list = [];
     box.classList.add("hide");
     img.classList.remove("snap");
     img.style.transform = "";
     img.removeAttribute("src");
+    stopVid();
+    $("pname").textContent = "";
+    $("pcount").textContent = "";
   }
   function snapBack() {
-    var img = $("pimg");
-    img.classList.add("snap");
-    img.style.transform = "";
+    var el = picIsVideo(PIC.list[PIC.at]) ? $("pvp") : $("pimg");
+    if (!el) return;
+    el.classList.add("snap");
+    el.style.transform = "";
   }
   $("pclose").onclick = function () { closePics(); };
+  $("vopen").onclick = function () {
+    var a = PIC.list[PIC.at];
+    if (!a) return;
+    closePics();
+    call("open", S.day, a.name);
+  };
   (function () {
-    var box = $("pics"), img = $("pimg");
-    if (!box || !img) return;
+    var box = $("pics"), img = $("pimg"), vid = $("pvp");
+    if (!box || !img || !vid) return;
+    function here() { return PIC.list[PIC.at]; }
+    function slide() { return picIsVideo(here()) ? vid : img; }
     box.addEventListener("pointerdown", function (ev) {
       if (ev.target.closest("button") || PIC.list.length < 2) return;
+      // 2.9.7 - A video keeps its own controls. A touch that lands on the bottom strip of the player
+      // (the seek bar) is left alone, so moving inside the video still works; a swipe anywhere else
+      // moves the video like a photo.
+      if (ev.target === vid) {
+        var r = vid.getBoundingClientRect();
+        if (ev.clientY > r.bottom - 56) return;
+      }
       PIC.down = true;
+      PIC.drag = false;
       PIC.x = ev.clientX; PIC.y = ev.clientY;
       PIC.dx = 0; PIC.dy = 0;
-      img.classList.remove("snap");
-      try { box.setPointerCapture(ev.pointerId); } catch (e) { }
     });
     box.addEventListener("pointermove", function (ev) {
       if (!PIC.down) return;
-      PIC.dx = ev.clientX - PIC.x;
-      PIC.dy = ev.clientY - PIC.y;
-      // Only a sideways drag moves the photo; an up or down drag is left alone.
-      if (Math.abs(PIC.dx) <= Math.abs(PIC.dy)) { img.style.transform = ""; return; }
-      var off = PIC.dx;
-      // The first and the last photo pull back a little, so the ends of the day can be felt.
+      var dx = ev.clientX - PIC.x, dy = ev.clientY - PIC.y;
+      if (!PIC.drag) {
+        // Only a sideways drag moves the item; an up or down drag is left to the player.
+        if (Math.abs(dx) < 10 || Math.abs(dx) <= Math.abs(dy)) {
+          if (Math.abs(dy) > 10) PIC.down = false;
+          return;
+        }
+        PIC.drag = true;
+        try { box.setPointerCapture(ev.pointerId); } catch (e) { }
+      }
+      PIC.dx = dx; PIC.dy = dy;
+      var off = dx;
+      // The first and the last item pull back a little, so the ends of the day can be felt.
       if ((PIC.at === 0 && off > 0) || (PIC.at === PIC.list.length - 1 && off < 0)) off = off / 3;
-      img.style.transform = "translateX(" + off + "px)";
+      slide().style.transform = "translateX(" + off + "px)";
     });
     function up() {
       if (!PIC.down) return;
       PIC.down = false;
+      var was = PIC.drag;
       var dx = PIC.dx, dy = PIC.dy;
       PIC.dx = 0; PIC.dy = 0;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      PIC.drag = false;
+      if (was && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
         var n = PIC.at + (dx < 0 ? 1 : -1);
         if (n >= 0 && n < PIC.list.length) { PIC.at = n; showPic(); return; }
       }
@@ -1871,7 +1901,7 @@ const JOURNAL_PAGE = "2.9.6";
   // The shell asks this before it closes: true means the page handled the back itself.
   window.journalBack = function () {
     if (S.problem) { closeProblem(); return true; }
-    if (!$("vid").classList.contains("hide")) { closeVideo(); return true; }
+    if (!$("pics").classList.contains("hide")) { closePics(); return true; }
     if (S.tour >= 0) { closeTour(); return true; }
     if (S.hello) { closeHello(); return true; }
     if (S.wn) { closeWhatsNew(); return true; }

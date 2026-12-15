@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.WindowInsets
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -94,31 +95,8 @@ class MainActivity : Activity() {
         PageStore.dropStale(this)
 
         frame = FrameLayout(this).apply { setBackgroundColor(BG) }
-        web = WebView(this).apply {
-            setBackgroundColor(BG)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            // The page is served from the app's own storage and draws thumbnails straight from the
-            // day's folder, so file access is the point. content:// from other apps stays off.
-            settings.allowFileAccess = true
-            settings.allowFileAccessFromFileURLs = true
-            settings.allowContentAccess = false
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) = watch()
-
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?
-                ) {
-                    // A stored page that will not even load is the same case as one that never
-                    // draws: the next load uses the bundled copy.
-                    if (request?.isForMainFrame == true) watch()
-                }
-            }
-        }
         bridge = Bridge(this)
-        web.addJavascriptInterface(bridge, "Journal")
+        web = makeWeb()
         frame.addView(
             web,
             FrameLayout.LayoutParams(
@@ -141,6 +119,65 @@ class MainActivity : Activity() {
         // One quiet check per launch. It only speaks when something newer exists, so a journal that
         // is current - or offline - opens exactly as it did before updates existed.
         checkUpdates(silent = true)
+    }
+
+    /**
+     * 2.9.5 - THE WEBVIEW IS A GUEST, NOT THE APP.
+     *
+     * Android draws the page in a process of its own, and shuts that process down when it runs out
+     * of memory - a full-size photo is the usual reason. The default answer to that is to take the
+     * whole app down with it, which is exactly what a journal that "keeps crashing" is: the page
+     * died, and the shell went with it. The shell builds a fresh WebView and draws the page again
+     * instead, so the worst a big photo can cost is the screen being redrawn.
+     */
+    private fun makeWeb(): WebView = WebView(this).apply {
+        setBackgroundColor(BG)
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        // The page is served from the app's own storage and draws thumbnails straight from the
+        // day's folder, so file access is the point. content:// from other apps stays off.
+        settings.allowFileAccess = true
+        settings.allowFileAccessFromFileURLs = true
+        settings.allowContentAccess = false
+        webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) = watch()
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                // A stored page that will not even load is the same case as one that never
+                // draws: the next load uses the bundled copy.
+                if (request?.isForMainFrame == true) watch()
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                if (view != null) {
+                    frame.removeView(view)
+                    runCatching { view.destroy() }
+                }
+                // A fresh page is a fresh wait: the watchdog gets its full time again, and the
+                // bundled copy is allowed to be tried once more.
+                fellBack = false
+                kept = false
+                ready = false
+                web = makeWeb()
+                frame.addView(
+                    web,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+                loadPage()
+                return true
+            }
+        }
+        addJavascriptInterface(bridge, "Journal")
     }
 
     /**

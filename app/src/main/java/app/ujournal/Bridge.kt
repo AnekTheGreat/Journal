@@ -289,6 +289,32 @@ class Bridge(private val ui: MainActivity) {
     }
 
     /**
+     * 2.9.5 - THE SAME RE-CHECK, OFF THE SCREEN'S THREAD.
+     *
+     * The page calls this when the journal opens and whenever it comes back, and the answer arrives
+     * through `JR.synced` a moment later. Reading FamTM's provider and writing the plans it brings
+     * used to run inside the page's own call, which is the thread that draws it: the journal waited
+     * for another app to answer before it could paint, on every return to it. Nothing about the
+     * answer changed, only where the waiting happens. One at a time, so two returns in a row cannot
+     * write the same plans twice.
+     */
+    @JavascriptInterface
+    fun syncBirthdaysSoon() {
+        if (!syncing.compareAndSet(false, true)) return
+        Thread {
+            try {
+                val answer = runCatching { syncBirthdays() }.getOrElse { "{}" }
+                ui.eval("window.JR&&JR.synced(" + JSONObject.quote(answer) + ")")
+            } finally {
+                syncing.set(false)
+            }
+        }.start()
+    }
+
+    /** True while a background re-check is running, so a second one waits for the next return. */
+    private val syncing = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
      * Both directions at once, which is what the one button in Plans runs: FamTM's birthdays come in,
      * and this journal's go out through [Birthdays] at `content://app.ujournal.birthdays/list`, where
      * FamTM reads them the same way this app reads its list. Returns what actually changed.

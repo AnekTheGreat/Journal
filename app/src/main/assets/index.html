@@ -194,7 +194,9 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
    left or right goes to the next or the one before. */
 #pics{position:fixed;inset:0;background:#000;z-index:70;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
 #pics.hide{display:none}
-#pics img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;will-change:transform}
+/* 2.9.5 - no will-change here: it asked the phone to keep a full-size photo in a layer of its own
+   for as long as the viewer was open, which is memory a big photo has already spent once. */
+#pics img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
 #pics img.snap{transition:transform .16s ease}
 #pics .vclose{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:16px;padding:9px 16px;font-family:inherit;font-size:14px}
 #pics .pcount{position:absolute;left:0;right:0;bottom:22px;text-align:center;color:#e9e2d6;font-size:13px;pointer-events:none}
@@ -223,7 +225,7 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 <div id="say" class="hide"></div>
 
 <script>
-const JOURNAL_PAGE = "2.9.4";
+const JOURNAL_PAGE = "2.9.5";
 (function () {
   "use strict";
   var G = window.Journal || null;
@@ -234,7 +236,11 @@ const JOURNAL_PAGE = "2.9.4";
   function parse(t, d) { try { return t ? JSON.parse(t) : d; } catch (e) { return d; } }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function call(n) { try { return G && G[n] ? G[n].apply(G, Array.prototype.slice.call(arguments, 1)) : null; } catch (e) { return null; } }
-  function fileUrl(p) { return p ? encodeURI("file://" + p) : ""; }
+  // 2.9.5 - a name with # or ? in it is a name, not the start of a query: both are escaped, so a
+  // photo called "Beach #2.jpg" opens instead of asking for a file that is not there.
+  function fileUrl(p) {
+    return p ? encodeURI("file://" + p).replace(/#/g, "%23").replace(/\?/g, "%3F") : "";
+  }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function key(y, m, d) { return y + "-" + pad2(m + 1) + "-" + pad2(d); }
   function asDate(s) { return new Date(s + "T12:00:00"); }
@@ -642,7 +648,15 @@ const JOURNAL_PAGE = "2.9.4";
     var now = Date.now();
     if (!force && now - lastSync < 30000) return;
     lastSync = now;
-    var r = parse(call("syncBirthdays"), null) || {};
+    // 2.9.5 - AND IT NO LONGER STOPS THE SCREEN. Reading FamTM's list and writing what it brings
+    // happened inside this call, on the thread that draws the page, so coming back to the journal
+    // waited for another app to answer before the first frame could be drawn. The app does the same
+    // work on a thread of its own now and hands the answer back through JR.synced.
+    if (G.syncBirthdaysSoon) { call("syncBirthdaysSoon"); return; }
+    synced(call("syncBirthdays"));
+  }
+  function synced(json) {
+    var r = parse(json, null) || {};
     var added = parseInt(r.added, 10) || 0;
     // 2.8 - a re-check corrects and removes as well as adds, and those change what is on the
     // screen exactly as much as an arrival does. The page is redrawn for any of the three; the
@@ -667,6 +681,16 @@ const JOURNAL_PAGE = "2.9.4";
   // counted as never having read it, and the same notes came back on the next launch. It is on the
   // screen by then, which is all "read" ever meant.
   var WN = {
+    "2.9.5": {
+      date: "15 December 2026",
+      title: "Writing is smooth, and the app no longer closes itself",
+      notes: [
+        "Typing no longer does the same work twice. The writing box was measured twice for every letter, and the page asked where the caret was even when the note was short enough to fit on the screen. It measures once now, and only when there is something to scroll.",
+        "The journal no longer stops while it reads FamTM's birthdays. That read ran on the thread that draws the screen, so coming back to the journal waited for another app to answer. It happens in the background now, and the birthdays still arrive.",
+        "A photo can no longer close the app. The page runs in a part of Android that is shut down when it runs out of memory, and a full-size photo is the usual reason; the journal used to go down with it. It draws the screen again instead.",
+        "The photo viewer keeps less memory, and a photo whose name holds # or ? opens instead of showing nothing."
+      ]
+    },
     "2.9.4": {
       date: "14 December 2026",
       title: "Photos open in the journal and swipe from one to the next",
@@ -1135,12 +1159,13 @@ const JOURNAL_PAGE = "2.9.4";
       '<div class="atts" id="atts">' + attsHtml(e) + '</div>';
     $("t").addEventListener("input", touchSave);
     $("b").addEventListener("input", touchSave);
-    $("b").addEventListener("input", function () { growBody(); keysClear(); });
+    $("b").addEventListener("input", function () { growBody(); keysClearSoon(); });
     $("b").addEventListener("focus", function () { document.body.classList.add("typing"); setTimeout(keysClear, 80); });
     $("b").addEventListener("blur", function () { document.body.classList.remove("typing"); });
     $("t").addEventListener("blur", saveNow);
     $("b").addEventListener("blur", saveNow);
     bindAtts();
+    grownFor = -1;
     growBody();
     watchKeys();
   }
@@ -1148,11 +1173,18 @@ const JOURNAL_PAGE = "2.9.4";
   /* ---- 2.4: room to write ----
      The writing box is as tall as the words in it, the page ends just under the last line, and
      while the keys are up the day is exactly the part of the screen they are not using. */
+  // 2.9.5 - ONE LAYOUT PER KEYSTROKE, NOT TWO. Resetting the height to auto and reading it back
+  // measured the whole note twice for every letter, which is what a long entry felt like under the
+  // pen. The reset is only needed when the words got shorter; typing only ever adds.
+  var grownFor = -1;
   function growBody() {
     var b = $("b");
     if (!b) return;
-    b.style.height = "auto";
-    b.style.height = Math.max(0, b.scrollHeight) + "px";
+    var len = b.value.length;
+    if (len < grownFor) b.style.height = "auto";
+    grownFor = len;
+    var h = Math.max(0, b.scrollHeight);
+    if (b.style.height !== h + "px") b.style.height = h + "px";
   }
   /* 2.9.2 - the line being written is kept off the keys.
      2.4 ended the day above the keyboard but left the scroll alone, so a note longer than the
@@ -1187,11 +1219,24 @@ const JOURNAL_PAGE = "2.9.4";
     caretProbe.appendChild(mark);
     return mark.offsetTop;
   }
+  // 2.9.5 - AND IT COSTS NOTHING WHEN THERE IS NOTHING TO DO. The measurement below lays out the
+  // whole note, so it is skipped while the day still fits on the screen - the case for every short
+  // entry - and at most one of them runs per frame, however fast the keys arrive.
+  var clearQueued = 0;
+  function keysClearSoon() {
+    if (clearQueued) return;
+    clearQueued = 1;
+    var run = function () { clearQueued = 0; keysClear(); };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(run);
+    else setTimeout(run, 16);
+  }
   function keysClear() {
     var b = $("b"), body = $("day-body");
     if (!b || !body || document.activeElement !== b) return;
     var view = body.clientHeight;
     if (!view) return;
+    var most = body.scrollHeight - view;
+    if (most <= 0) return;                    // the day fits: no line can be under the keys
     var cs = getComputedStyle(b);
     var lh = parseFloat(cs.lineHeight) || 26;
     var air = Math.round(lh);
@@ -1204,7 +1249,6 @@ const JOURNAL_PAGE = "2.9.4";
     var want = top;
     if (line + lh > top + view - air) want = line + lh - view + air;
     else if (line < top + 6) want = line - 6;
-    var most = Math.max(0, body.scrollHeight - view);
     want = Math.round(Math.max(0, Math.min(most, want)));
     if (want !== top) body.scrollTop = want;
   }
@@ -1221,8 +1265,10 @@ const JOURNAL_PAGE = "2.9.4";
       }
       document.body.classList.toggle("keys", cover > 0);
       day.style.height = cover > 0 ? (vv.height + (vv.offsetTop || 0)) + "px" : "";
-      if (cover > 0) keysClear();
-      growBody();
+      // 2.9.5 - the keyboard changes the height of the day, never the width of the note, so the
+      // writing box is not measured again here: that was a layout on every frame of the keyboard's
+      // own animation.
+      if (cover > 0) keysClearSoon();
     }
     if (!watchKeys.wired) {
       watchKeys.wired = 1;
@@ -1783,6 +1829,8 @@ const JOURNAL_PAGE = "2.9.4";
   // What the shell calls back into: an attachment landed, there is an update, or something failed.
   window.JR = {
     attach: function (date) { reloadDay(date); refresh(); },
+    // 2.9.5 - the answer to a re-check the app ran on its own thread (see autoSync).
+    synced: function (json) { synced(json); },
     update: function (json) { var u = parse(json, null); if (u) showUpdate(u); },
     // 2.9 - a birthdays file came back, and the app has already written what it held. The page only
     // draws it again and says what changed, in the same words the Re-check uses - added, corrected -
@@ -1819,6 +1867,14 @@ const JOURNAL_PAGE = "2.9.4";
   // The shell asks this before it swaps in a new screen: a day open means a draft being written, and
   // that is the only moment a page update is worth delaying.
   window.journalEditing = function () { return !!S.day; };
+
+  // 2.9.5 - A BROKEN SCREEN IS NOT A DEAD ONE. An error anywhere in this page used to leave the
+  // journal on a half-drawn screen with nothing said. It says so now, and the words on disk are
+  // untouched either way.
+  window.onerror = function () {
+    try { say("Something went wrong on this screen. What you wrote is saved."); } catch (e) { }
+    return false;
+  };
 
   start();
   call("ready");

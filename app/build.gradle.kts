@@ -49,7 +49,9 @@ android {
         // 2.9.3 - and that follow moves to a place instead of by an amount, so the page stops
         // bouncing up under the pen.
         // 2.9.4 - and a photo opens in the journal, with a swipe to the next or the one before.
-        versionName = "2.9.4"
+        // 2.9.5 - and writing is smooth again, and a page that runs out of memory no longer takes
+        // the app down with it.
+        versionName = "2.9.5"
         // A version here is major.minor, so a part that is not there counts as zero instead of
         // crashing the build. Three digits of room per part: no two versions can share a code, and
         // a code that does not go up is a release Android refuses to install over the one before it.

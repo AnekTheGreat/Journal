@@ -1,3 +1,22 @@
+## 2.9.5 - 15 December 2026
+
+Writing is smooth, and the app no longer closes itself.
+
+- **Typing does the work once, not twice.** The writing box was measured twice for every letter,
+  and the page asked where the caret was even when the note was short enough to fit on the screen.
+  It measures once now, and only when there is something to scroll, so a long entry no longer
+  stutters under the pen.
+- **The journal no longer stops while it reads FamTM's birthdays.** That read ran on the thread that
+  draws the screen, so coming back to the journal waited for another app to answer before the first
+  frame could be drawn. It runs in the background now, and the birthdays still arrive.
+- **A photo can no longer close the app.** The page runs in a part of Android that is shut down when
+  it runs out of memory, and a full-size photo is the usual reason; the journal used to go down with
+  it. The shell now builds a fresh WebView and draws the page again, so the worst a big photo can
+  cost is the screen being redrawn.
+- **Smaller things.** The photo viewer no longer asks the phone to keep a full-size copy of the
+  photo in a layer of its own, a photo whose name holds `#` or `?` opens instead of showing nothing,
+  and an error in the page says so instead of leaving a half-drawn screen.
+
 ## 2.9.4 - 14 December 2026
 
 Photos open in the journal and swipe from one to the next.

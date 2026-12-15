@@ -52,19 +52,21 @@ class Store(ctx: Context) {
     private var open: String? = null
 
     init {
-        migrate(ctx)
-        open = collapse()
+        synchronized(LOCK) {
+            migrate(ctx)
+            open = collapse()
+        }
     }
 
     /** The journal being drawn, healing a stale id (a restore can replace everything on disk). */
     val current: String get() = ensure()
 
-    private fun ensure(): String {
-        open?.let { if (File(root, it).isDirectory) return it }
+    private fun ensure(): String = synchronized(LOCK) {
+        open?.let { if (File(root, it).isDirectory) return@synchronized it }
         val id = collapse() ?: newId()
         if (!File(root, id).isDirectory) writeMeta(id, YOUR_JOURNAL)
         open = id
-        return id
+        id
     }
 
     /** Every book folder on disk, which after [collapse] is exactly one. */
@@ -129,7 +131,7 @@ class Store(ctx: Context) {
                 book.renameTo(File(root, "$ASIDE-${book.name}"))
             }
         }
-        runCatching { File(keep, META).writeText(kept.put(PLANS, plans).toString()) }
+        runCatching { writeText(File(keep, META), kept.put(PLANS, plans).toString()) }
         return keep.name
     }
 
@@ -140,50 +142,86 @@ class Store(ctx: Context) {
 
     private fun writeMeta(id: String, name: String) {
         val d = File(root, id).apply { mkdirs() }
-        File(d, META).writeText(
+        writeText(
+            File(d, META),
             JSONObject().put("name", name).put("created", LocalDate.now().toString()).toString()
         )
     }
 
-    fun name(id: String = current): String =
-        meta(File(root, id)).optString("name").ifBlank { YOUR_JOURNAL }
+    /** Write a small file through a temporary name, so a reader never sees half of it. */
+    private fun writeText(f: File, text: String) {
+        val parent = f.parentFile ?: return
+        if (!parent.exists()) parent.mkdirs()
+        val tmp = File(parent, f.name + ".tmp")
+        tmp.writeText(text)
+        if (f.exists()) f.delete()
+        if (!tmp.renameTo(f)) {
+            f.writeText(text)
+            tmp.delete()
+        }
+    }
 
-    fun rename(id: String, name: String) {
-        if (!ID.matches(id) || !File(root, id).isDirectory) return
+    fun name(id: String = current): String = synchronized(LOCK) {
+        meta(File(root, id)).optString("name").ifBlank { YOUR_JOURNAL }
+    }
+
+    fun rename(id: String, name: String) = synchronized(LOCK) {
+        if (!ID.matches(id) || !File(root, id).isDirectory) return@synchronized
         val clean = name.trim().ifBlank { YOUR_JOURNAL }.take(60)
         val m = meta(File(root, id)).put("name", clean)
-        runCatching { File(File(root, id), META).writeText(m.toString()) }
+        runCatching { writeText(File(File(root, id), META), m.toString()) }
     }
 
     fun dir(d: LocalDate) = File(File(root, current), d.toString())
     fun file(d: LocalDate, a: Att) = File(dir(d), a.name)
 
-    fun load(d: LocalDate): Entry {
+    /**
+     * 2.9.6 - ONE FILE, ONE READER, ONE WRITER AT A TIME. The page saves words on its own thread
+     * while the birthdays are checked on another and a picked photo lands on a third. Two of them
+     * writing entry.json or journal.json together could leave half a file: the day then drew empty
+     * and the next save wrote over what was there. Every read and write of the store now waits for
+     * the same lock, and a file is written through a temporary name and renamed when complete.
+     */
+    fun load(d: LocalDate): Entry = synchronized(LOCK) {
         val f = File(dir(d), "entry.json")
-        if (!f.exists()) return Entry(d, "", "", emptyList())
-        val j = JSONObject(f.readText())
+        if (!f.exists()) return@synchronized Entry(d, "", "", emptyList())
+        // A file that cannot be read is an empty day, not an error the page has to survive.
+        val j = runCatching { JSONObject(f.readText()) }.getOrNull()
+            ?: return@synchronized Entry(d, "", "", emptyList())
         val arr = j.optJSONArray("atts") ?: JSONArray()
-        val atts = (0 until arr.length()).map {
-            val o = arr.getJSONObject(it); Att(o.getString("name"), o.getString("mime"))
+        val atts = (0 until arr.length()).mapNotNull {
+            runCatching {
+                val o = arr.getJSONObject(it)
+                val n = o.optString("name")
+                if (n.isBlank()) null else Att(n, o.optString("mime", "application/octet-stream"))
+            }.getOrNull()
         }
-        return Entry(d, j.optString("title"), j.optString("body"), atts)
+        Entry(d, j.optString("title"), j.optString("body"), atts)
     }
 
-    fun save(e: Entry) {
+    fun save(e: Entry) = synchronized(LOCK) {
         if (e.title.isBlank() && e.body.isBlank() && e.atts.isEmpty()) {
-            dir(e.date).deleteRecursively(); return
+            dir(e.date).deleteRecursively(); return@synchronized
         }
         dir(e.date).mkdirs()
         val j = JSONObject().put("title", e.title).put("body", e.body)
             .put("atts", JSONArray(e.atts.map { JSONObject().put("name", it.name).put("mime", it.mime) }))
-        File(dir(e.date), "entry.json").writeText(j.toString())
+        writeText(File(dir(e.date), "entry.json"), j.toString())
     }
 
-    fun all(): List<Entry> = (File(root, current).listFiles() ?: emptyArray())
-        .mapNotNull { runCatching { LocalDate.parse(it.name) }.getOrNull() }
-        .map { load(it) }
-        .filter { it.title.isNotBlank() || it.body.isNotBlank() || it.atts.isNotEmpty() }
-        .sortedByDescending { it.date }
+    /** Save the words of a day and keep whatever was attached to it, read fresh from disk. */
+    fun saveEntry(d: LocalDate, title: String, body: String) = synchronized(LOCK) {
+        val e = load(d)
+        save(Entry(d, title, body, e.atts))
+    }
+
+    fun all(): List<Entry> = synchronized(LOCK) {
+        (File(root, current).listFiles() ?: emptyArray())
+            .mapNotNull { runCatching { LocalDate.parse(it.name) }.getOrNull() }
+            .map { load(it) }
+            .filter { it.title.isNotBlank() || it.body.isNotBlank() || it.atts.isNotEmpty() }
+            .sortedByDescending { it.date }
+    }
 
     // ---- plans ----
 
@@ -191,10 +229,10 @@ class Store(ctx: Context) {
      * Every plan in the open book, soonest first. One whose start is not a real date is dropped
      * rather than drawn as a broken row, so a hand-edited file cannot stop the book from opening.
      */
-    fun plans(): List<Plan> {
+    fun plans(): List<Plan> = synchronized(LOCK) {
         val arr = runCatching { meta(File(root, current)).optJSONArray(PLANS) }.getOrNull()
-            ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
+            ?: return@synchronized emptyList()
+        (0 until arr.length()).mapNotNull { i ->
             val o = runCatching { arr.getJSONObject(i) }.getOrNull() ?: return@mapNotNull null
             val start = o.optString("start")
             if (!DATE.matches(start)) return@mapNotNull null
@@ -213,7 +251,7 @@ class Store(ctx: Context) {
     }
 
     /** Save a plan beside the others in this book, and hand it back with the id it was given. */
-    fun savePlan(p: Plan): Plan {
+    fun savePlan(p: Plan): Plan = synchronized(LOCK) {
         // A new plan needs an id no other plan has. The clock was not enough: a family's birthdays
         // are imported one after another inside the same millisecond, so every one of them was given
         // the id the one before it had, and each save replaced the last - eight birthdays arrived as
@@ -234,12 +272,11 @@ class Store(ctx: Context) {
             note = p.note.trim().take(2000)
         )
         writePlans(plans().filter { it.id != id } + clean)
-        return clean
+        clean
     }
 
-    fun removePlan(id: String) {
-        if (id.isBlank()) return
-        writePlans(plans().filter { it.id != id })
+    fun removePlan(id: String) = synchronized(LOCK) {
+        if (id.isNotBlank()) writePlans(plans().filter { it.id != id })
     }
 
     private fun writePlans(list: List<Plan>) {
@@ -252,7 +289,7 @@ class Store(ctx: Context) {
                     .put("kind", p.kind).put("note", p.note)
             )
         }
-        runCatching { File(d, META).writeText(meta(d).put(PLANS, arr).toString()) }
+        runCatching { writeText(File(d, META), meta(d).put(PLANS, arr).toString()) }
     }
 
     /** "9:5" and "09:05" both come back as "09:05"; anything that is not a time comes back empty. */
@@ -264,8 +301,14 @@ class Store(ctx: Context) {
         return (if (h < 10) "0" else "") + h + ":" + (if (min < 10) "0" else "") + min
     }
 
-    fun attach(e: Entry, uris: List<Uri>): Entry {
-        val d = dir(e.date).apply { mkdirs() }
+    /**
+     * 2.9.6 - COPY FIRST, THEN ADD TO THE DAY AS IT STANDS NOW. The old order loaded the entry, copied
+     * the files, and saved that old copy back - so words typed while a photo was being copied were
+     * overwritten by the text from before it. Now the copy only writes new files, and the entry is
+     * read and saved again under the store's lock once they are in place.
+     */
+    fun attach(d: LocalDate, uris: List<Uri>): Entry {
+        val folder = dir(d).apply { mkdirs() }
         val added = uris.mapNotNull { u ->
             runCatching {
                 var mime = cr.getType(u) ?: "application/octet-stream"
@@ -276,22 +319,30 @@ class Store(ctx: Context) {
                         if (i >= 0) base = c.getString(i)
                     }
                 }
-                base = base.replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                base = base.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "file" }
                 if (mime == "application/octet-stream")
                     android.webkit.MimeTypeMap.getSingleton()
                         .getMimeTypeFromExtension(base.substringAfterLast('.', "").lowercase())?.let { mime = it }
                 var name = base; var k = 1
-                while (File(d, name).exists() || name == "entry.json") name = "${k++}_$base"
-                cr.openInputStream(u)!!.use { i -> File(d, name).outputStream().use { o -> i.copyTo(o) } }
+                while (File(folder, name).exists() || name == "entry.json") name = "${k++}_$base"
+                cr.openInputStream(u)!!.use { i -> File(folder, name).outputStream().use { o -> i.copyTo(o) } }
                 Att(name, mime)
             }.getOrNull()
         }
-        return e.copy(atts = e.atts + added)
+        return synchronized(LOCK) {
+            val e = load(d)
+            val out = e.copy(atts = e.atts + added)
+            save(out)
+            out
+        }
     }
 
-    fun remove(e: Entry, a: Att): Entry {
-        file(e.date, a).delete()
-        return e.copy(atts = e.atts - a)
+    /** Take one attachment out of the day as it stands now, not out of a copy read before the tap. */
+    fun removeAttachment(d: LocalDate, name: String) = synchronized(LOCK) {
+        val e = load(d)
+        val a = e.atts.firstOrNull { it.name == name } ?: return@synchronized
+        file(d, a).delete()
+        save(e.copy(atts = e.atts - a))
     }
 
     /**
@@ -333,6 +384,9 @@ class Store(ctx: Context) {
 
         /** What the first book is called before anyone names it: theirs, not the app's. */
         const val YOUR_JOURNAL = "Your Journal"
+
+        /** 2.9.6 - one lock for every store on this phone, so two threads never write the same file. */
+        private val LOCK = Any()
 
         /** A folder name this store wrote: short, and no path in it. */
         val ID = Regex("[A-Za-z0-9_-]{1,40}")

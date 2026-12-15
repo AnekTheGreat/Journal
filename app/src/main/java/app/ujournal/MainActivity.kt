@@ -66,6 +66,10 @@ class MainActivity : Activity() {
     /** Set by the page's `ready()`, cleared on every load. */
     private var ready = false
 
+    /** 2.9.6 - false once the activity is destroyed, so a late call from a thread does nothing. */
+    @Volatile
+    private var alive = true
+
     /** True once the bundled page has been tried, so a broken build cannot reload for ever. */
     private var fellBack = false
 
@@ -89,6 +93,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        alive = true
+        // 2.9.6 - if this launch ends unexpectedly, the reason is written down and shown next time.
+        CrashLog.install(applicationContext)
         // Constructing the store is what moves a 1.3 journal into the shelf, once.
         store = Store(applicationContext)
         // A page stored by an older install is dropped: the APK on the phone is the newer thing.
@@ -156,8 +163,16 @@ class MainActivity : Activity() {
                 view: WebView?,
                 detail: RenderProcessGoneDetail?
             ): Boolean {
+                // 2.9.6 - written down, so a phone that keeps losing its page says why.
+                CrashLog.note(
+                    applicationContext,
+                    "the page's process ended",
+                    if (detail?.didCrash() == true) "it crashed" else "the system closed it, usually for memory"
+                )
+                watchdog?.let { main.removeCallbacks(it) }
+                watchdog = null
                 if (view != null) {
-                    frame.removeView(view)
+                    runCatching { frame.removeView(view) }
                     runCatching { view.destroy() }
                 }
                 // A fresh page is a fresh wait: the watchdog gets its full time again, and the
@@ -208,8 +223,18 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        alive = false
+        watchdog?.let { main.removeCallbacks(it) }
+        watchdog = null
         recorder?.let { r -> runCatching { r.stop() }; runCatching { r.release() } }
         recorder = null
+        // 2.9.6 - the WebView goes with the activity. A WebView left alive with its JavaScript
+        // bridge holds the whole activity in memory, so every one the system rebuilt stayed behind.
+        if (::web.isInitialized) {
+            runCatching { frame.removeView(web) }
+            runCatching { web.removeJavascriptInterface("Journal") }
+            runCatching { web.destroy() }
+        }
         super.onDestroy()
     }
 
@@ -254,7 +279,7 @@ class MainActivity : Activity() {
     }
 
     /** The page called `ready()`: it is a working screen, and the wait is over. */
-    fun pageReady() {
+    fun pageReady() = runOnUiThread {
         ready = true
         watchdog?.let { main.removeCallbacks(it) }
     }
@@ -278,10 +303,12 @@ class MainActivity : Activity() {
 
     /** Run a statement in the page. Safe to call from any thread, and before the page exists. */
     fun eval(js: String) = runOnUiThread {
-        if (::web.isInitialized) web.evaluateJavascript(js, null)
+        if (alive && ::web.isInitialized) runCatching { web.evaluateJavascript(js, null) }
     }
 
-    fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    fun toast(message: String) = runOnUiThread {
+        if (alive) runCatching { Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show() }
+    }
 
     // ---- attaching ----
 
@@ -362,8 +389,7 @@ class MainActivity : Activity() {
         Thread {
             runCatching {
                 val d = LocalDate.parse(date)
-                val e = store.load(d)
-                store.save(store.attach(e, uris))
+                store.attach(d, uris)
             }
             eval("window.JR&&JR.attach(" + JSONObject.quote(date) + ")")
         }.start()

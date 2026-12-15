@@ -225,12 +225,12 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 <div id="say" class="hide"></div>
 
 <script>
-const JOURNAL_PAGE = "2.9.5";
+const JOURNAL_PAGE = "2.9.6";
 (function () {
   "use strict";
   var G = window.Journal || null;
   var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  var S = { tab: 0, name: "", entries: [], plans: [], day: null, ym: new Date(), saveTimer: null, rec: null, upd: null, wn: 0, hello: 0, tour: -1 };
+  var S = { tab: 0, name: "", entries: [], plans: [], day: null, ym: new Date(), saveTimer: null, rec: null, upd: null, wn: 0, hello: 0, tour: -1, problem: 0 };
 
   function $(id) { return document.getElementById(id); }
   function parse(t, d) { try { return t ? JSON.parse(t) : d; } catch (e) { return d; } }
@@ -270,6 +270,7 @@ const JOURNAL_PAGE = "2.9.5";
     // seen yet. Never both at once: two popups over each other is the opposite of a welcome.
     if (!helloSeen()) showHello();
     else if (wnIsNewer()) askWhatsNew();
+    else maybeProblem();
   }
 
   // 2.3 - NOT OVER SOMETHING BEING WRITTEN. The notes belong to the moment the journal opens. If a day
@@ -314,9 +315,12 @@ const JOURNAL_PAGE = "2.9.5";
     if (e.body) h += '<div class="bd">' + esc(e.body) + '</div>';
     if (e.atts && e.atts.length) h += '<div class="at">📎 ' + e.atts.length + '</div>';
     h += '</div>';
+    // 2.9.6 - a thumbnail uses the small copy the app makes, never the full-size photo.
     if (vis) {
-      if (/^image\//.test(vis.mime)) h += '<img class="thumb" src="' + fileUrl(vis.path) + '" alt="">';
-      else h += '<div class="thumb p">▶</div>';
+      if (/^image\//.test(vis.mime)) {
+        if (vis.thumb) h += '<img class="thumb" src="' + fileUrl(vis.thumb) + '" alt="">';
+        else h += '<div class="thumb p">🖼</div>';
+      } else h += '<div class="thumb p">▶</div>';
     }
     return h + '</div>';
   }
@@ -681,6 +685,17 @@ const JOURNAL_PAGE = "2.9.5";
   // counted as never having read it, and the same notes came back on the next launch. It is on the
   // screen by then, which is all "read" ever meant.
   var WN = {
+    "2.9.6": {
+      date: "15 December 2026",
+      title: "Photos no longer close the journal, and a problem says why",
+      notes: [
+        "A day with photos could close the app. The list drew every thumbnail from the full-size photo, so a few 12 MP pictures asked the phone for hundreds of megabytes at once and Android shut the page down. The app now makes small copies once, in the background, and the list, the day's grid and the photo viewer draw those instead. The original is never loaded into the screen.",
+        "Saving and the birthday check no longer fight over the same file. They ran on different threads and could write the same day at once, which left a half-written file: the day opened empty and the next save wrote over it. Every read and write now waits its turn, and each file is written through a temporary copy, so a day cannot be lost.",
+        "A photo picked while you were typing can no longer put back the words from before it. Attachments are added to the day as it is now, not to a copy read a moment earlier.",
+        "Recording a voice note starts the recorder on the main thread, and the WebView is released when the screen goes, so the journal uses less memory.",
+        "If the app ever has a problem again, it writes the reason down and shows it on the next open with a Copy button. Send that back, and the exact problem can be fixed."
+      ]
+    },
     "2.9.5": {
       date: "15 December 2026",
       title: "Writing is smooth, and the app no longer closes itself",
@@ -988,6 +1003,34 @@ const JOURNAL_PAGE = "2.9.5";
     S.wn = 0;
     wnMark();
     $("sheet").classList.add("hide");
+    maybeProblem();
+  }
+
+  // 2.9.6 - THE REASON THE APP HAD A PROBLEM LAST TIME, IF IT DID. The app writes down an uncaught
+  // error, a lost page and a script error in a small file; this shows it once, with a Copy button,
+  // so it can be sent back and fixed. It appears only after a real problem, and never over another
+  // sheet.
+  function maybeProblem() {
+    if (S.problem) return;
+    var text = call("lastCrash");
+    if (!text) return;
+    if (writingNow() || S.hello || S.wn || S.tour >= 0 || !$("sheet").classList.contains("hide")) return;
+    S.problem = 1;
+    var short = text.length > 4000 ? text.slice(0, 4000) + "…" : text;
+    $("sheet-card").innerHTML = '<h2>UJournal had a problem last time</h2>' +
+      '<p>The app wrote down what it was. Copy it and send it back, so it can be fixed.</p>' +
+      '<pre style="white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.45;max-height:34vh;overflow:auto;background:var(--sand);border-radius:12px;padding:10px;margin:0 0 12px">' + esc(short) + '</pre>' +
+      '<div class="row"><button id="pcopy" class="go">Copy</button><button id="pok">Close</button></div>';
+    $("sheet").classList.remove("hide");
+    $("pcopy").onclick = function () { call("copy", text); say("Copied"); };
+    $("pok").onclick = function () { closeProblem(); };
+  }
+
+  function closeProblem() {
+    if (!S.problem) return;
+    S.problem = 0;
+    call("clearCrash");
+    $("sheet").classList.add("hide");
   }
 
   // One sheet for both kinds: the kind picks which fields matter, and a birthday only ever has a day.
@@ -1133,8 +1176,11 @@ const JOURNAL_PAGE = "2.9.5";
       var vp = /^video\//.test(mime) ? ' data-vid="' + esc(a.path || "") + '"' : "";
       var pic = /^image\//.test(mime) ? ' data-pic="1"' : "";
       h += '<div class="tile" data-open="' + esc(a.name) + '"' + vp + pic + '>';
-      if (/^image\//.test(mime)) h += '<img src="' + fileUrl(a.path) + '" alt="">';
-      else {
+      // 2.9.6 - the grid draws the small copy, never the full-size photo itself.
+      if (/^image\//.test(mime)) {
+        if (a.thumb) h += '<img src="' + fileUrl(a.thumb) + '" alt="">';
+        else h += '<div class="ico">🖼</div>';
+      } else {
         h += '<div class="ico">' + (/^video\//.test(mime) ? "🎥" : /^audio\//.test(mime) ? "🎵" : "📄") + '</div>';
         h += '<div class="nm">' + esc(a.name) + '</div>';
       }
@@ -1398,7 +1444,14 @@ const JOURNAL_PAGE = "2.9.5";
     var img = $("pimg");
     img.classList.remove("snap");
     img.style.transform = "";
-    img.src = fileUrl(PIC.list[PIC.at].path);
+    var a = PIC.list[PIC.at];
+    // 2.9.6 - the viewer draws a screen-sized copy, not the original photo: the original of a
+    // 12 MP picture is tens of megabytes once it is decoded, which is what closed the app.
+    if (!a.view) {
+      var v = call("viewOf", S.day, a.name);
+      if (v) a.view = v;
+    }
+    img.src = fileUrl(a.view || a.path);
     $("pcount").textContent = PIC.list.length > 1 ? (PIC.at + 1) + " of " + PIC.list.length : "";
   }
   function closePics() {
@@ -1541,6 +1594,7 @@ const JOURNAL_PAGE = "2.9.5";
     // Tapping the backdrop of What's New closes it the same way its own button does, so the
     // notes are marked read whichever way the popup is dismissed.
     if (S.wn) { closeWhatsNew(); return; }
+    if (S.problem) { closeProblem(); return; }
     $("sheet").classList.add("hide");
   });
 
@@ -1615,6 +1669,7 @@ const JOURNAL_PAGE = "2.9.5";
   function closeHello() {
     S.hello = 0;
     $("hello").classList.add("hide");
+    maybeProblem();
   }
 
   function startTour() { S.tour = 0; drawTour(); }
@@ -1641,6 +1696,7 @@ const JOURNAL_PAGE = "2.9.5";
     S.tour = -1;
     $("sheet").classList.add("hide");
     remember("ujournal.tour", JOURNAL_PAGE);
+    maybeProblem();
   }
 
   // ---- settings, in one place and cut into tabs ----
@@ -1814,6 +1870,7 @@ const JOURNAL_PAGE = "2.9.5";
 
   // The shell asks this before it closes: true means the page handled the back itself.
   window.journalBack = function () {
+    if (S.problem) { closeProblem(); return true; }
     if (!$("vid").classList.contains("hide")) { closeVideo(); return true; }
     if (S.tour >= 0) { closeTour(); return true; }
     if (S.hello) { closeHello(); return true; }
@@ -1829,6 +1886,11 @@ const JOURNAL_PAGE = "2.9.5";
   // What the shell calls back into: an attachment landed, there is an update, or something failed.
   window.JR = {
     attach: function (date) { reloadDay(date); refresh(); },
+    // 2.9.6 - the small copies of the photos are ready: draw the list and the open day again.
+    imaged: function () {
+      if (S.day) reloadDay(S.day);
+      refresh();
+    },
     // 2.9.5 - the answer to a re-check the app ran on its own thread (see autoSync).
     synced: function (json) { synced(json); },
     update: function (json) { var u = parse(json, null); if (u) showUpdate(u); },
@@ -1871,7 +1933,9 @@ const JOURNAL_PAGE = "2.9.5";
   // 2.9.5 - A BROKEN SCREEN IS NOT A DEAD ONE. An error anywhere in this page used to leave the
   // journal on a half-drawn screen with nothing said. It says so now, and the words on disk are
   // untouched either way.
-  window.onerror = function () {
+  window.onerror = function (msg, src, line) {
+    // 2.9.6 - kept in the app's problem file too, so a screen that keeps failing says where.
+    try { call("noteProblem", "page line " + (line || 0), String(msg || "error")); } catch (e) { }
     try { say("Something went wrong on this screen. What you wrote is saved."); } catch (e) { }
     return false;
   };

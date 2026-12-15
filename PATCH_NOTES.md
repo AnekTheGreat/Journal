@@ -1,3 +1,23 @@
+## 2.9.6 - 15 December 2026
+
+Photos no longer close the journal, and a problem says why.
+
+- **Photos no longer close the app.** The list drew every thumbnail from the full-size photo, so a
+  day with a few 12 MP pictures asked Android for hundreds of megabytes at once and it shut the
+  page down. The app now makes two small copies of each photo in the background - a thumbnail for
+  the list and the grid, and a screen-sized copy for the viewer - and the original is never loaded
+  into the screen.
+- **Saving and the birthday check no longer fight over the same file.** They ran on different
+  threads and could write the same day at once, which left a half-written file: the day opened
+  empty and the next save wrote over it. All reads and writes now wait their turn, and every file
+  is written through a temporary copy, so a day cannot be lost.
+- **A picked photo cannot put old words back.** Attachments are added to the day as it stands now,
+  not to a copy read a moment earlier, so what was typed while the photo copied is kept.
+- **Voice recording starts on the main thread**, where Android's recorder needs to be made, and the
+  WebView is released when the screen goes, so the journal uses less memory.
+- **A problem is written down.** If the app ever closes unexpectedly again, the reason is kept and
+  shown on the next open with a Copy button, so it can be sent back and fixed.
+
 ## 2.9.5 - 15 December 2026
 
 Writing is smooth, and the app no longer closes itself.

@@ -1,12 +1,17 @@
 package app.ujournal
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.JavascriptInterface
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Everything the page is allowed to ask the phone for, and nothing more.
@@ -60,9 +65,11 @@ class Bridge(private val ui: MainActivity) {
     @JavascriptInterface
     fun entries(): String {
         val all = JSONArray()
+        val missing = ArrayList<File>()
         // The object itself, not its text: putting the string here would hand the page an array of
         // strings, which is how the timeline came to draw NaN over its cards.
-        runCatching { store.all().forEach { all.put(JSONObject(json(it))) } }
+        runCatching { store.all().forEach { all.put(JSONObject(json(it, missing))) } }
+        prepare(missing)
         return all.toString()
     }
 
@@ -99,15 +106,18 @@ class Bridge(private val ui: MainActivity) {
     fun removePlan(id: String) = runCatching { store.removePlan(id) }.let { }
 
     @JavascriptInterface
-    fun load(date: String): String =
-        runCatching { json(store.load(LocalDate.parse(date))) }.getOrElse { "{}" }
+    fun load(date: String): String = runCatching {
+        val missing = ArrayList<File>()
+        val out = json(store.load(LocalDate.parse(date)), missing)
+        prepare(missing)
+        out
+    }.getOrElse { "{}" }
 
     /** The title and the body only: attachments are added and removed by name, never refused blind. */
     @JavascriptInterface
     fun save(date: String, title: String, body: String) {
         runCatching {
-            val d = LocalDate.parse(date)
-            store.save(Entry(d, title, body, store.load(d).atts))
+            store.saveEntry(LocalDate.parse(date), title, body)
         }
     }
 
@@ -115,8 +125,18 @@ class Bridge(private val ui: MainActivity) {
     fun pick(date: String, kind: String) = main { ui.pick(date, kind) }
 
     @JavascriptInterface
-    fun recordStart(date: String): Boolean =
-        runCatching { ui.startRecording(date) }.getOrDefault(false)
+    fun recordStart(date: String): Boolean {
+        // The recorder and the permission prompt both belong to the main thread. The page waits
+        // for this answer because it draws the Stop bar only when one came back.
+        val latch = CountDownLatch(1)
+        var ok = false
+        main {
+            ok = runCatching { ui.startRecording(date) }.getOrDefault(false)
+            latch.countDown()
+        }
+        runCatching { latch.await(3, TimeUnit.SECONDS) }
+        return ok
+    }
 
     @JavascriptInterface
     fun recordStop(date: String) = main { ui.stopRecording(date, true) }
@@ -127,10 +147,7 @@ class Bridge(private val ui: MainActivity) {
     @JavascriptInterface
     fun remove(date: String, name: String) {
         runCatching {
-            val d = LocalDate.parse(date)
-            val e = store.load(d)
-            val a = e.atts.firstOrNull { it.name == name } ?: return@runCatching
-            store.save(store.remove(e, a))
+            store.removeAttachment(LocalDate.parse(date), name)
         }
     }
 
@@ -175,6 +192,7 @@ class Bridge(private val ui: MainActivity) {
     /** Bring them across as birthday plans; returns how many were actually added. */
     @JavascriptInterface
     fun importFamTmBirthdays(): Int = runCatching {
+        forgetFam()
         val list = FamTm.birthdays(ui) ?: return@runCatching 0
         val have = birthdays()
         var added = 0
@@ -232,6 +250,7 @@ class Bridge(private val ui: MainActivity) {
      * trusted with a removal.
      */
     internal fun birthdaysFromFile(text: String): String {
+        forgetFam()
         val read = BirthdayFile.read(text)
             ?: return JSONObject().put("why", "not-birthdays").toString()
         if (read.list.isEmpty()) {
@@ -330,6 +349,7 @@ class Bridge(private val ui: MainActivity) {
      */
     @JavascriptInterface
     fun syncBirthdays(): String = runCatching {
+        forgetFam()
         val app = FamTm.version(ui)
         val read = FamTm.birthdays(ui)
         val offered = (read ?: emptyList()).filter { it.name.isNotBlank() }
@@ -436,27 +456,50 @@ class Bridge(private val ui: MainActivity) {
      * at all, which is a different thing from a list that was read and is empty - the difference
      * between a broken exchange and a FamTM with nobody's birthday in it.
      */
+    /** 2.9.6 - the last FamTM state and when it was read, so a redraw does not ask the provider again. */
+    @Volatile
+    private var famCache: String? = null
+
+    @Volatile
+    private var famCacheAt = 0L
+
+    /** Forget the cached FamTM state after anything that may have changed the list. */
+    private fun forgetFam() {
+        famCache = null
+        famCacheAt = 0L
+    }
+
     @JavascriptInterface
-    fun famtmState(): String = runCatching {
-        val app = FamTm.version(ui)
-        val read = FamTm.birthdays(ui)
-        val have = birthdays()
-        JSONObject()
-            .put("app", app ?: "")
-            .put("offered", read?.size ?: -1)
-            .put("kept", store.plans().count { it.kind == "birthday" })
-            // 2.6 - how many of FamTM's birthdays are not in the journal yet. The card used to read
-            // the same whether there was nothing to bring across or three people added in FamTM this
-            // week; this is the number that lets it offer to add them.
-            .put("new", read?.count { it.name.isNotBlank() && (it.name.lowercase() + "|" + it.md) !in have } ?: 0)
-            .put("why", when {
-                app == null -> "no-app"
-                read == null -> "no-read"
-                read.isEmpty() -> "empty"
-                else -> "ok"
-            })
-            .toString()
-    }.getOrDefault("{}")
+    fun famtmState(): String {
+        // 2.9.6 - THE CARD ASKS FOR THIS ON EVERY REDRAW. The provider query ran on the thread that
+        // draws the page every time Plans was drawn or the gear was opened; the answer cannot
+        // change in a few seconds, so it is kept and only read again after that or after a sync.
+        val now = System.currentTimeMillis()
+        famCache?.let { if (now - famCacheAt < 5000) return it }
+        val fresh = runCatching {
+            val app = FamTm.version(ui)
+            val read = FamTm.birthdays(ui)
+            val have = birthdays()
+            JSONObject()
+                .put("app", app ?: "")
+                .put("offered", read?.size ?: -1)
+                .put("kept", store.plans().count { it.kind == "birthday" })
+                // 2.6 - how many of FamTM's birthdays are not in the journal yet. The card used to read
+                // the same whether there was nothing to bring across or three people added in FamTM this
+                // week; this is the number that lets it offer to add them.
+                .put("new", read?.count { it.name.isNotBlank() && (it.name.lowercase() + "|" + it.md) !in have } ?: 0)
+                .put("why", when {
+                    app == null -> "no-app"
+                    read == null -> "no-read"
+                    read.isEmpty() -> "empty"
+                    else -> "ok"
+                })
+                .toString()
+        }.getOrDefault("{}")
+        famCache = fresh
+        famCacheAt = now
+        return fresh
+    }
 
     /** Every birthday already in the plans, as name|MM-DD, which is what a birthday repeats on. */
     private fun birthdays(): Set<String> = store.plans()
@@ -472,6 +515,26 @@ class Bridge(private val ui: MainActivity) {
 
     @JavascriptInterface
     fun openRelease(version: String) = main { ui.openRelease(version) }
+
+    /** 2.9.6 - What went wrong the last time the app closed, if it did, and a way to clear it. */
+    @JavascriptInterface
+    fun lastCrash(): String = CrashLog.read(ui)
+
+    @JavascriptInterface
+    fun clearCrash() = CrashLog.clear(ui)
+
+    /** A problem the page caught without closing, kept beside the app's own crashes. */
+    @JavascriptInterface
+    fun noteProblem(where: String, message: String) = CrashLog.note(ui, where, message)
+
+    /** Put text on the phone's clipboard, so a crash report can be pasted into a message. */
+    @JavascriptInterface
+    fun copy(text: String) = main {
+        runCatching {
+            val cm = ui.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("UJournal problem", text))
+        }
+    }
 
     private companion object {
         /** Where an imported birthday says it came from, so one is recognisable in the plans list. */
@@ -498,22 +561,56 @@ class Bridge(private val ui: MainActivity) {
         .put("note", p.note)
         .toString()
 
-    private fun json(e: Entry): String = JSONObject()
+    /**
+     * 2.9.6 - A PHOTO REACHES THE PAGE AS TWO SMALL COPIES, NOT AS THE FILE ITSELF. The page used to
+     * load every full-size photo to draw a 64-pixel thumbnail, which is the memory that shut its
+     * process down. "thumb" is the small list copy and "view" the screen-sized one; a copy that is
+     * not made yet is named empty, and [prepare] makes it behind the screen and tells the page.
+     */
+    private fun json(e: Entry, missing: MutableList<File>? = null): String = JSONObject()
         .put("date", e.date.toString())
         .put("title", e.title)
         .put("body", e.body)
         .put("atts", JSONArray().apply {
             e.atts.forEach { a ->
+                val src = store.file(e.date, a)
+                val image = a.mime.startsWith("image/")
+                val thumb = if (image) Thumbs.thumb(ui, src) else null
+                val view = if (image) Thumbs.view(ui, src) else null
+                if (image && missing != null && (thumb == null || view == null)) missing.add(src)
                 put(
                     JSONObject()
                         .put("name", a.name)
                         .put("mime", a.mime)
-                        // The page draws a thumbnail straight from the file, so it needs the path.
-                        .put("path", store.file(e.date, a).absolutePath)
+                        .put("path", src.absolutePath)
+                        .put("thumb", thumb?.absolutePath ?: "")
+                        .put("view", view?.absolutePath ?: "")
                 )
             }
         })
         .toString()
+
+    /** Make the missing small copies off the screen's thread, then ask the page to draw again. */
+    private fun prepare(sources: List<File>) {
+        if (sources.isEmpty()) return
+        Thumbs.enqueue(ui, sources) {
+            ui.eval("window.JR&&JR.imaged&&JR.imaged()")
+        }
+    }
+
+    /**
+     * The screen-sized copy of one photo, made right now if the background queue has not reached it.
+     * The page calls this when a photo is opened, so the viewer never has to load the original.
+     */
+    @JavascriptInterface
+    fun viewOf(date: String, name: String): String = runCatching {
+        val d = LocalDate.parse(date)
+        val a = store.load(d).atts.firstOrNull { it.name == name } ?: return@runCatching ""
+        if (!a.mime.startsWith("image/")) return@runCatching ""
+        val src = store.file(d, a)
+        Thumbs.ensure(ui, src)
+        Thumbs.view(ui, src)?.absolutePath ?: ""
+    }.getOrDefault("")
 }
 
 /**

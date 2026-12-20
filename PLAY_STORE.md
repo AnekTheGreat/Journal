@@ -101,7 +101,7 @@ the feature graphic is that icon on the journal's own paper background.
 | Content rating | Everyone, or Teen with user-generated content declared — the journal holds whatever the owner writes, and nothing is published from it |
 | Target audience | 13+ |
 | News app | No |
-| In-app purchases | No — the tip jar opens Stripe in a browser and unlocks nothing |
+| In-app purchases | Yes — five consumable tip products: `tip2`, `tip5`, `tip10`, `tip25`, `tip50` (the tip jar unlocks nothing). A copy installed from Play pays through Google Play Billing; the sideloaded APK keeps Stripe |
 
 ## 5. Entries and uninstalling
 

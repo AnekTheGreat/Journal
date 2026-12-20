@@ -222,7 +222,7 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 <div id="say" class="hide"></div>
 
 <script>
-const JOURNAL_PAGE = "2.9.7";
+const JOURNAL_PAGE = "2.9.8";
 (function () {
   "use strict";
   var G = window.Journal || null;
@@ -682,6 +682,14 @@ const JOURNAL_PAGE = "2.9.7";
   // counted as never having read it, and the same notes came back on the next launch. It is on the
   // screen by then, which is all "read" ever meant.
   var WN = {
+    "2.9.8": {
+      date: "20 December 2026",
+      title: "Tips go through Google Play when the journal comes from Play",
+      notes: [
+        "A copy installed from Google Play now takes tips through Google Play Billing: tap an amount and the Play Store's own sheet opens. The tip unlocks nothing, the same as before.",
+        "A copy installed from the APK on the releases page keeps the five Stripe pages, because a sideloaded copy is not distributed by Play and cannot use Play Billing. The two are chosen by where the app was installed from, not by a setting."
+      ]
+    },
     "2.9.7": {
       date: "15 December 2026",
       title: "Videos swipe from one to the next, with the photos",
@@ -1628,8 +1636,14 @@ const JOURNAL_PAGE = "2.9.7";
     $("sheet").classList.add("hide");
   });
 
+  function supportNote() {
+    return call("supportPlay")
+      ? "UJournal is free and has no ads. Google Play takes the payment and nothing unlocks, because this is a thank you."
+      : "UJournal is free and has no ads. Stripe takes the payment on its own page; nothing unlocks, because this is a thank you.";
+  }
+
   function showTips() {
-    var h = '<h2>Support UJournal</h2><p>UJournal is free and has no ads. Stripe takes the payment on its own page; nothing unlocks, because this is a thank you.</p><div class="row">';
+    var h = '<h2>Support UJournal</h2><p>' + esc(supportNote()) + '</p><div class="row">';
     [2, 5, 10, 25, 50].forEach(function (d) { h += '<button data-tip-amount="' + d + '">$' + d + '</button>'; });
     $("sheet-card").innerHTML = h + '</div>';
     $("sheet").classList.remove("hide");
@@ -1792,7 +1806,7 @@ const JOURNAL_PAGE = "2.9.7";
         '<button class="sbtn" data-setdo="news"><b>What&rsquo;s New</b><i>The notes for this version</i></button>' +
         "<p>A new screen puts itself in place the next time the journal opens, with nothing from a store. Only a change to the app itself comes from the release page.</p>";
     } else if (s === "support") {
-      pane = "<p>UJournal is free and has no ads. A tip is a thank you, and nothing unlocks.</p><div class='row'>" +
+      pane = "<p>" + esc(supportNote()) + "</p><div class='row'>" +
         [2, 5, 10, 25, 50].map(function (d) { return '<button data-tip-amount="' + d + '">$' + d + "</button>"; }).join("") +
         '</div><button class="sbtn" data-setdo="release"><b>Release notes on the web</b><i>The same notes, in a browser</i></button>';
     } else if (s === "guide") {

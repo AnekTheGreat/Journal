@@ -154,11 +154,19 @@ class Bridge(private val ui: MainActivity) {
     @JavascriptInterface
     fun open(date: String, name: String) = main { ui.openAttachment(date, name) }
 
-    /** The page names an amount, never a URL: the links stay in [Support], where they are kept. */
+    /**
+     * The page names an amount, never a URL. A copy installed from Google Play pays through Play
+     * Billing; any other copy opens the Stripe page kept in [Support].
+     */
     @JavascriptInterface
     fun tip(dollars: Int) = main {
-        Support.LINKS.firstOrNull { it.first == dollars }?.let { Support.open(ui, it.second) }
+        if (Updater.fromPlay(ui)) ui.buyTip(dollars)
+        else Support.LINKS.firstOrNull { it.first == dollars }?.let { Support.open(ui, it.second) }
     }
+
+    /** True when this copy was installed from Google Play, so the page says where a tip goes. */
+    @JavascriptInterface
+    fun supportPlay(): Boolean = Updater.fromPlay(ui)
 
     /** The page names another app, never a URL: the addresses stay in [Siblings]. */
     @JavascriptInterface

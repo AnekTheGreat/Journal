@@ -55,7 +55,8 @@ android {
         // journal files are written one at a time and never half-way, and a problem is written
         // down so it can be reported.
         // 2.9.7 - and videos open in the same viewer as photos, with the same swipe and the count.
-        versionName = "2.9.7"
+        // 2.9.8 - and a copy installed from Google Play takes tips through Play Billing.
+        versionName = "2.9.8"
         // A version here is major.minor, so a part that is not there counts as zero instead of
         // crashing the build. Three digits of room per part: no two versions can share a code, and
         // a code that does not go up is a release Android refuses to install over the one before it.
@@ -99,4 +100,5 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("com.android.billingclient:billing:9.2.1")   // tips in the copy installed from Play
 }

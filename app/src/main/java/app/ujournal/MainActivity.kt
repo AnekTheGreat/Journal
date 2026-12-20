@@ -62,6 +62,7 @@ class MainActivity : Activity() {
     private lateinit var bridge: Bridge
     private lateinit var store: Store
     private val main = Handler(Looper.getMainLooper())
+    private val tips by lazy { TipBilling(this) }                             // Google Play tips, on a Play install
 
     /** Set by the page's `ready()`, cleared on every load. */
     private var ready = false
@@ -222,8 +223,24 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    /** Buy one tip through Google Play Billing. A tip unlocks nothing, so there is only a thank you. */
+    fun buyTip(dollars: Int) {
+        tips.buy(dollars) { result ->
+            val msg = when (result) {
+                "purchased" -> "Thanks for the tip!"
+                "cancelled" -> "Tip cancelled"
+                "pending" -> "Payment is pending - it will finish in Google Play"
+                "not-found" -> "This tip is not set up in Google Play yet"
+                "unavailable" -> "Google Play billing is not available on this phone"
+                else -> "Google Play billing didn't complete - try again"
+            }
+            if (alive) toast(msg)
+        }
+    }
+
     override fun onDestroy() {
         alive = false
+        tips.destroy()
         watchdog?.let { main.removeCallbacks(it) }
         watchdog = null
         recorder?.let { r -> runCatching { r.stop() }; runCatching { r.release() } }

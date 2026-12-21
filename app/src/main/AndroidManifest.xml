@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 2.9.9 - reminders for events and birthdays: Android 13 and later ask before any of them
+         can be shown, and a restart sets the alarms again because a waited-for time is not kept by
+         the system across it. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Android 11 and later hide one app from another unless the first asks for it by name, and a
          hidden app cannot be reached at all - not its package, not its provider. UJournal asked
@@ -47,6 +52,17 @@
         <!-- This journal's birthdays, published in the same shape FamTM publishes its own, so the
              exchange runs both ways: FamTM can read what was typed here, and this app can read what
              FamTM keeps. Read-only and names-and-days only. -->
+        <!-- 2.9.9 - the alarms for event and birthday reminders, and the one that puts them back
+             after a restart, a clock change or an update. -->
+        <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name=".Birthdays"
             android:authorities="app.ujournal.birthdays"

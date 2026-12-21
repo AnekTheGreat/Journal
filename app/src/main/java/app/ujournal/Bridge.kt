@@ -86,24 +86,51 @@ class Bridge(private val ui: MainActivity) {
     fun savePlan(json: String): String = runCatching {
         val o = JSONObject(json)
         val start = o.optString("start").ifBlank { LocalDate.now().toString() }
-        planJson(
-            store.savePlan(
-                Plan(
-                    id = o.optString("id"),
-                    title = o.optString("title"),
-                    start = start,
-                    startTime = o.optString("startTime"),
-                    end = o.optString("end").ifBlank { start },
-                    endTime = o.optString("endTime"),
-                    kind = o.optString("kind").ifBlank { "event" },
-                    note = o.optString("note")
-                )
+        val saved = store.savePlan(
+            Plan(
+                id = o.optString("id"),
+                title = o.optString("title"),
+                start = start,
+                startTime = o.optString("startTime"),
+                end = o.optString("end").ifBlank { start },
+                endTime = o.optString("endTime"),
+                kind = o.optString("kind").ifBlank { "event" },
+                note = o.optString("note")
             )
         )
+        // 2.9.9 - the reminder for this plan goes in (or moves) with it, and the first plan is the
+        // natural moment to ask Android for permission to show notifications.
+        Reminders.reschedule(ui)
+        main { ui.askNotifications() }
+        planJson(saved)
     }.getOrDefault("")
 
     @JavascriptInterface
-    fun removePlan(id: String) = runCatching { store.removePlan(id) }.let { }
+    fun removePlan(id: String) {
+        runCatching { store.removePlan(id) }
+        Reminders.reschedule(ui)
+    }
+
+    /**
+     * 2.9.9 - REMINDERS FOR EVENTS AND BIRTHDAYS. The page asks what is on, what Android allows and
+     * turns one kind on or off; the shell holds the switches and the alarms.
+     */
+    @JavascriptInterface
+    fun reminderState(): String = JSONObject()
+        .put("events", Reminders.on(ui, Reminders.KIND_EVENT))
+        .put("birthdays", Reminders.on(ui, Reminders.KIND_BIRTHDAY))
+        .put("allowed", Reminders.allowed(ui))
+        .toString()
+
+    @JavascriptInterface
+    fun setReminder(kind: String, on: Boolean) {
+        Reminders.set(ui, kind, on)
+        if (on) main { ui.askNotifications() }
+    }
+
+    /** Open Android's own notification settings for this app, for when the permission was refused. */
+    @JavascriptInterface
+    fun openNotificationSettings() = main { ui.openNotificationSettings() }
 
     @JavascriptInterface
     fun load(date: String): String = runCatching {
@@ -209,6 +236,7 @@ class Bridge(private val ui: MainActivity) {
                 store.savePlan(Plan("", b.name, b.date, "", b.date, "", "birthday", FROM_FAMTM))
                 added++
             }
+        if (added > 0) Reminders.reschedule(ui)
         added
     }.getOrDefault(0)
 
@@ -305,6 +333,7 @@ class Bridge(private val ui: MainActivity) {
             }
             have.add(key)
         }
+        if (added > 0 || updated > 0) Reminders.reschedule(ui)
         return JSONObject()
             .put("why", "ok")
             .put("from", read.from)
@@ -423,6 +452,7 @@ class Bridge(private val ui: MainActivity) {
             }
         }
 
+        if (added > 0 || updated > 0 || removed > 0) Reminders.reschedule(ui)
         JSONObject()
             .put("added", added)
             .put("updated", updated)

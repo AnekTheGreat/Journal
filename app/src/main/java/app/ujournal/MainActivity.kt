@@ -127,6 +127,59 @@ class MainActivity : Activity() {
         // One quiet check per launch. It only speaks when something newer exists, so a journal that
         // is current - or offline - opens exactly as it did before updates existed.
         checkUpdates(silent = true)
+        // 2.9.9 - put every event and birthday reminder back in place, and ask once for Android's
+        // permission when there is already a plan to remind about.
+        Reminders.reschedule(applicationContext)
+        main.postDelayed({
+            val has = runCatching { store.plans().isNotEmpty() }.getOrDefault(false)
+            if (has) askNotifications()
+        }, 1500)
+    }
+
+    /**
+     * 2.9.9 - ANDROID 13 AND LATER ASK ONCE. The prompt is shown the first time there is something
+     * to remind about, never again after a refusal; Settings > Reminders then points at the phone's
+     * own notification settings instead of asking over and over.
+     */
+    fun askNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        if (Reminders.asked(this)) return
+        Reminders.markAsked(this)
+        runCatching { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY) }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFY) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                Reminders.reschedule(applicationContext)
+            }
+            // The page redraws Settings > Reminders so the hint goes or comes to match the answer.
+            eval("window.JR&&JR.reminded&&JR.reminded()")
+        }
+    }
+
+    /** Open the phone's own notification settings for UJournal. */
+    fun openNotificationSettings() {
+        try {
+            val i = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+            } else {
+                Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+            }
+            startActivity(i)
+        } catch (e: Exception) {
+            eval("JR&&JR.toast('Could not open the notification settings')")
+        }
     }
 
     /**
@@ -732,6 +785,8 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (problem == null) {
                     store = Store(applicationContext)
+                    // 2.9.9 - a restored journal brings its plans, so its reminders come too.
+                    Reminders.reschedule(applicationContext)
                     eval("window.journalResume&&window.journalResume()")
                 }
                 eval("JR&&JR.toast(" + JSONObject.quote(message) + ")")
@@ -965,6 +1020,8 @@ class MainActivity : Activity() {
         /** Save a file of birthdays, read one back. */
         const val REQ_SAVE_BDAYS = 45
         const val REQ_OPEN_BDAYS = 46
+        /** Ask Android 13+ to let UJournal post event and birthday reminders. */
+        const val REQ_NOTIFY = 47
         /** A list of birthdays is tiny; the same file from FamTM carries photos, so this is a ceiling. */
         const val MAX_BDAYS = 16L * 1024 * 1024
         /** The marker a backup carries at its root. */

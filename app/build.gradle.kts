@@ -56,7 +56,8 @@ android {
         // down so it can be reported.
         // 2.9.7 - and videos open in the same viewer as photos, with the same swipe and the count.
         // 2.9.8 - and a copy installed from Google Play takes tips through Play Billing.
-        versionName = "2.9.8"
+        // 2.9.9 - and events and birthdays remind you, each kind with its own switch.
+        versionName = "2.9.9"
         // A version here is major.minor, so a part that is not there counts as zero instead of
         // crashing the build. Three digits of room per part: no two versions can share a code, and
         // a code that does not go up is a release Android refuses to install over the one before it.

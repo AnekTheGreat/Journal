@@ -202,6 +202,23 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 .gline{border-top:1px solid var(--sand);padding:10px 2px}
 .gline b{display:block;font-size:14.5px;font-weight:600}
 .gline i{display:block;font-style:normal;color:var(--muted);font-size:12.5px;margin-top:2px}
+/* 2.9.9 - reminders: one card, two switches, in the app's own paper and tan. */
+.remcard{background:var(--card);border:1px solid var(--sand);border-radius:20px;padding:2px 16px;margin:0 0 14px}
+.remrow{display:flex;align-items:center;gap:13px;padding:15px 0;border-bottom:1px solid var(--sand)}
+.remrow:last-child{border-bottom:0}
+.remrow .ri{width:38px;height:38px;flex:0 0 38px;border-radius:19px;display:flex;align-items:center;justify-content:center;font-size:18px;background:var(--sand)}
+.remrow.bd .ri{background:rgba(190,134,129,.22)}
+.remrow .rt{flex:1;min-width:0}
+.remrow .rt b{display:block;font-family:Georgia,serif;font-size:16px;font-weight:400}
+.remrow .rt i{display:block;font-style:normal;color:var(--muted);font-size:12.5px;margin-top:3px;line-height:1.4}
+.sw{position:relative;flex:0 0 48px;width:48px;height:28px;border-radius:14px;border:0;background:var(--sand);padding:0;transition:background .18s ease}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:11px;background:#fff;box-shadow:0 1px 3px rgba(74,63,53,.3);transition:transform .18s ease}
+.sw.on{background:var(--tan)}
+.remrow.bd .sw.on{background:var(--rose)}
+.sw.on::after{transform:translateX(20px)}
+.remhint{display:flex;align-items:center;gap:10px;background:#F7E9E4;border-radius:16px;padding:12px 14px;margin:0 0 14px;color:#8A4A42;font-size:13px;line-height:1.45}
+.remhint button{flex:0 0 auto;border:0;border-radius:12px;background:var(--rose);color:#fff;font-size:13px;padding:8px 13px;font-family:inherit}
+.remline{font-size:12.5px;color:var(--muted);padding:0 2px 10px;line-height:1.45}
 </style>
 </head>
 <body>
@@ -222,12 +239,12 @@ body.keys #day-body,body.typing #day-body{padding-bottom:max(72px,16vh)}
 <div id="say" class="hide"></div>
 
 <script>
-const JOURNAL_PAGE = "2.9.8";
+const JOURNAL_PAGE = "2.9.9";
 (function () {
   "use strict";
   var G = window.Journal || null;
   var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-  var S = { tab: 0, name: "", entries: [], plans: [], day: null, ym: new Date(), saveTimer: null, rec: null, upd: null, wn: 0, hello: 0, tour: -1, problem: 0 };
+  var S = { tab: 0, name: "", entries: [], plans: [], day: null, ym: new Date(), saveTimer: null, rec: null, upd: null, wn: 0, hello: 0, tour: -1, problem: 0, setTab: "" };
 
   function $(id) { return document.getElementById(id); }
   function parse(t, d) { try { return t ? JSON.parse(t) : d; } catch (e) { return d; } }
@@ -682,6 +699,15 @@ const JOURNAL_PAGE = "2.9.8";
   // counted as never having read it, and the same notes came back on the next launch. It is on the
   // screen by then, which is all "read" ever meant.
   var WN = {
+    "2.9.9": {
+      date: "21 December 2026",
+      title: "Events and birthdays remind you now",
+      notes: [
+        "An event reminds you when it starts - at its own time, or at 9:00 on the first day when it is all day. A birthday reminds you at 9:00 on the day, every year, and the next year's is set as soon as one arrives. Tap a reminder and the journal opens.",
+        "Settings has a new Reminders tab with a switch for Events and a switch for Birthdays, so one kind can be off while the other stays on. Turning one off cancels only its reminders; the plans themselves stay.",
+        "The plan sheet now says when its reminder will come, or that reminders are off. Each kind of reminder has its own colour, and Android 13 and later asks once for permission the first time there is something to remind you about."
+      ]
+    },
     "2.9.8": {
       date: "20 December 2026",
       title: "Tips go through Google Play when the journal comes from Play",
@@ -1069,6 +1095,7 @@ const JOURNAL_PAGE = "2.9.8";
         '<label class="fl">How long</label><div class="durs" id="pdur"></div>' +
         '<label class="fl">Last day, if it runs over</label><input id="pe" class="fld" type="date" value="' + esc(plan.end > plan.start ? plan.end : "") + '">' +
       '</div>' +
+      '<div class="remline" id="prem"></div>' +
       '<label class="fl">Notes</label><textarea id="pn" class="fld ta" placeholder="Optional">' + esc(plan.note) + '</textarea>' +
       '<div class="row"><button id="pcancel">Cancel</button>' +
       (isNew ? "" : '<button id="pdel">Delete</button>') +
@@ -1080,6 +1107,13 @@ const JOURNAL_PAGE = "2.9.8";
     // works the end out; All day is a length too, and the chips are the app's own tan.
     var DURS = [[0, "All day"], [30, "30 min"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"], [300, "5 hours"]];
     var durMin = plan.startTime ? (plan.endTime ? Math.max(0, minsOf(plan.endTime) - minsOf(plan.startTime)) : 60) : 0;
+
+    // 2.9.9 - the sheet says when the reminder for this plan will come, or that it is off.
+    function paintRem() {
+      var host = $("prem");
+      if (!host) return;
+      host.textContent = reminderLine(kind, $("pd").value || today(), $("pst").value || "");
+    }
 
     function paintDur() {
       var host = $("pdur");
@@ -1097,6 +1131,7 @@ const JOURNAL_PAGE = "2.9.8";
           if (durMin > 0 && !$("pst").value) $("pst").value = "09:00";
           if (durMin === 0) $("pst").value = "";
           paintDur();
+          paintRem();
         };
       });
     }
@@ -1106,10 +1141,12 @@ const JOURNAL_PAGE = "2.9.8";
       $("pkb").className = "chip" + (kind === "birthday" ? " on" : "");
       $("ptimes").style.display = kind === "birthday" ? "none" : "block";
       paintDur();
+      paintRem();
     }
     $("pke").onclick = function () { kind = "event"; paint(); };
     $("pkb").onclick = function () { kind = "birthday"; paint(); };
-    $("pst").onchange = function () { if (!$("pst").value) { durMin = 0; paintDur(); } else if (durMin === 0) { durMin = 60; paintDur(); } };
+    $("pst").onchange = function () { if (!$("pst").value) { durMin = 0; paintDur(); } else if (durMin === 0) { durMin = 60; paintDur(); } paintRem(); };
+    $("pd").onchange = paintRem;
     paint();
 
     $("pcancel").onclick = function () { $("sheet").classList.add("hide"); };
@@ -1677,6 +1714,7 @@ const JOURNAL_PAGE = "2.9.8";
     ["Journal tab", "Every entry, newest first, one tap from the day it was written."],
     ["Calendar tab", "The same entries on a month, with the days you wrote marked on it."],
     ["Plans tab", "Dates ahead, birthdays, and FamTM's birthdays brought across in one button."],
+    ["Reminders", "Notifications for events and birthdays, each turned on or off under Settings › Reminders."],
     ["Transfer", "One file holds every journal, and one holds the birthdays on their own. Restoring asks first, because it replaces them."],
     ["Updates", "New screens arrive on open. Check for updates asks now, and What's New says what changed."],
     ["Support", "The tip, and the release notes in a browser. Nothing is locked behind it."],
@@ -1747,7 +1785,7 @@ const JOURNAL_PAGE = "2.9.8";
 
   // The journal's own things used to be three buttons in the top bar. They are all behind the gear
   // now, cut into tabs, and the buttons that were there still work for anyone used to them.
-  var SETTABS = [["journal", "Journal"], ["transfer", "Transfer"], ["updates", "Updates"], ["support", "Support"], ["apps", "Other apps"], ["guide", "Guide"]];
+  var SETTABS = [["journal", "Journal"], ["reminders", "Reminders"], ["transfer", "Transfer"], ["updates", "Updates"], ["support", "Support"], ["apps", "Other apps"], ["guide", "Guide"]];
 
   // The apps beside this one, and the key the shell knows each one by. The addresses live in the
   // app, so a page that arrives over the air can list them but cannot choose where a tap goes.
@@ -1773,9 +1811,63 @@ const JOURNAL_PAGE = "2.9.8";
     call(what === "save" ? "saveBirthdays" : "loadBirthdays");
   }
 
+  // ---- 2.9.9: reminders for events and birthdays ----
+
+  // The switches live in the app, and the alarms with them. The page only reads what they are,
+  // draws two switches, and hands a change back; an app older than this answers nothing, and the
+  // Reminders tab says so instead of drawing switches that do nothing.
+  function reminderState() {
+    var s = parse(call("reminderState"), null);
+    if (!s) return null;
+    return {
+      events: s.events !== false && s.events !== "false",
+      birthdays: s.birthdays !== false && s.birthdays !== "false",
+      allowed: s.allowed !== false && s.allowed !== "false"
+    };
+  }
+
+  // The small line in the plan sheet: when the reminder comes, or that it is turned off.
+  function reminderLine(kind, start, startTime) {
+    var rs = reminderState();
+    if (!rs) return "";
+    var isBd = kind === "birthday";
+    var on = isBd ? rs.birthdays : rs.events;
+    if (!on) return "🔕 " + (isBd ? "Birthday" : "Event") + " reminders are off in Settings › Reminders";
+    if (start < today()) return "";
+    if (isBd) return "🎂 One reminder at 9:00 on the day, every year";
+    if (startTime) return "🔔 One reminder at " + hm(startTime) + " on " + day(start);
+    return "🔔 One reminder at 9:00 on " + day(start) + ", since it is all day";
+  }
+
+  function reminderPane(rs) {
+    if (!rs) {
+      return "<p>Reminders live in the app, not in this screen. Update UJournal to turn them on.</p>";
+    }
+    function row(kind, icon, title, text) {
+      var on = rs[kind];
+      return '<div class="remrow' + (kind === "birthdays" ? " bd" : "") + '">' +
+        '<span class="ri">' + icon + '</span>' +
+        '<span class="rt"><b>' + title + '</b><i>' + text + '</i></span>' +
+        '<button class="sw' + (on ? " on" : "") + '" role="switch" aria-checked="' + (on ? "true" : "false") +
+        '" aria-label="' + title + ' reminders" data-rem="' + kind + '"></button></div>';
+    }
+    var h = "";
+    if (!rs.allowed) {
+      h += '<div class="remhint"><span>🔕</span><span style="flex:1">Android is blocking UJournal\u2019s notifications. Allow them so reminders can arrive.</span>' +
+        '<button data-setdo="notify">Open</button></div>';
+    }
+    h += '<div class="remcard">' +
+      row("events", "🎉", "Events", "A reminder when an event starts \u2014 at its time, or at 9:00 on the first day if it is all day.") +
+      row("birthdays", "🎂", "Birthdays", "A morning reminder at 9:00 on each birthday, every year.") +
+      '</div>' +
+      '<p>Reminders stay on this phone. Turning one kind off cancels only its reminders; the plans stay where they are.</p>';
+    return h;
+  }
+
   function showSettings(sec) {
     var s = "journal";
     SETTABS.forEach(function (t) { if (t[0] === sec) s = sec; });
+    S.setTab = s;
     // Where the row of tabs is scrolled to right now, so the redraw below can put it back: five tabs
     // do not fit across a phone, so the row is scrolled sideways to reach the last of them.
     var prev = $("sheet-card").querySelector(".settabs");
@@ -1795,6 +1887,8 @@ const JOURNAL_PAGE = "2.9.8";
           : "Re-check FamTM, and share the ones typed here back") +
         '</i></button>' +
         "<p>Your journals live on this phone. Nothing here needs an account, and nothing is uploaded.</p>";
+    } else if (s === "reminders") {
+      pane = reminderPane(reminderState());
     } else if (s === "transfer") {
       pane = '<button class="sbtn go" data-setdo="backup"><b>Save a backup</b><i>One file: every journal and everything attached to it</i></button>' +
         '<button class="sbtn" data-setdo="restore"><b>Restore a backup</b><i>Replaces every journal on this phone, and asks first</i></button>' +
@@ -1844,9 +1938,23 @@ const JOURNAL_PAGE = "2.9.8";
         else $("sheet").classList.add("hide");
       };
     });
+    $("sheet-card").querySelectorAll("[data-rem]").forEach(function (b) {
+      b.onclick = function () {
+        var kind = b.getAttribute("data-rem");
+        var on = !b.classList.contains("on");
+        call("setReminder", kind, on);
+        say(kind === "birthdays"
+          ? (on ? "Birthday reminders on" : "Birthday reminders off")
+          : (on ? "Event reminders on" : "Event reminders off"));
+        showSettings("reminders");
+      };
+    });
     $("sheet-card").querySelectorAll("[data-setdo]").forEach(function (b) {
       b.onclick = function () {
         var what = b.getAttribute("data-setdo");
+        // Opening the phone's notification settings leaves the sheet where it is, so coming back
+        // lands on the same switches with the new answer.
+        if (what === "notify") { call("openNotificationSettings"); return; }
         // Restoring replaces every journal on the phone, so it asks once, in place.
         if (what === "restore" && !b.getAttribute("data-armed")) {
           b.setAttribute("data-armed", "1");
@@ -1937,6 +2045,11 @@ const JOURNAL_PAGE = "2.9.8";
     },
     // 2.9.5 - the answer to a re-check the app ran on its own thread (see autoSync).
     synced: function (json) { synced(json); },
+    // 2.9.9 - the notification permission was answered: redraw the Reminders tab if it is open.
+    reminded: function () {
+      if (!$("sheet").classList.contains("hide") && S.setTab === "reminders" &&
+          $("sheet-card").querySelector(".settabs")) showSettings("reminders");
+    },
     update: function (json) { var u = parse(json, null); if (u) showUpdate(u); },
     // 2.9 - a birthdays file came back, and the app has already written what it held. The page only
     // draws it again and says what changed, in the same words the Re-check uses - added, corrected -
@@ -1967,7 +2080,7 @@ const JOURNAL_PAGE = "2.9.8";
     toast: say
   };
 
-  window.journalResume = function () { refresh(); autoSync(true); };
+  window.journalResume = function () { refresh(); autoSync(true); if (window.JR && JR.reminded) JR.reminded(); };
   // onPause asks for whatever was typed to be on disk before the phone takes the screen away.
   window.journalFlush = saveNow;
   // The shell asks this before it swaps in a new screen: a day open means a draft being written, and

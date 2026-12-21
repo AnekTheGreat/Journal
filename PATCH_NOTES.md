@@ -1,3 +1,14 @@
+## 2.9.9 - 21 December 2026
+
+Events and birthdays remind you now, and each kind has its own switch.
+
+- **A reminder when an event starts.** An event with a time reminds you at that time. An all-day event reminds you at 9:00 on its first day. Tap the reminder and the journal opens.
+- **A birthday reminder every year.** Each birthday reminds you at 9:00 on the day, and the next year's is set as soon as one arrives. A 29 February birthday falls on the 28th in the years without one.
+- **Two switches under Settings > Reminders.** Events and birthdays each have a switch of their own, so one kind can be off while the other stays on. Turning one off cancels only its reminders; the plans stay where they are.
+- **A nicer reminder.** Each kind has its own colour and its own notification channel, the event's note is shown in full, and tapping opens the journal. Reminders are set again after a restart, a clock change or an update, and a restored backup brings its reminders too.
+- **The plan sheet says when.** When you write or edit a plan, a small line says when its reminder will come, or that reminders are off.
+- **Android asks once.** On Android 13 and later the journal asks for permission the first time there is a plan to remind you about. If it was refused, Settings > Reminders shows a hint and a button that opens the phone's notification settings.
+
 ## 2.9.8 - 20 December 2026
 
 Tips go through Google Play when the journal comes from Play.
